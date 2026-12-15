@@ -150,7 +150,7 @@
       transform-origin: 0% 0%;
       user-select: text;
       -webkit-user-select: text;
-      -webkit-touch-callout: default;
+      -webkit-touch-callout: none;
     }
 
     .textLayer ::selection {
@@ -553,6 +553,9 @@
         user-select: text !important;
         -webkit-user-select: text !important;
       }
+
+      /* Keep the iPhone flow on direct slide-word selection, not the text-box fallback. */
+      .pdf-pane > .bottom-bar #textPickerToggle { display: none; }
 
       .text-picker {
         inset: auto 8px 54px;
@@ -1003,6 +1006,51 @@
       return result;
     }
 
+    // Resolve the word under the finger from the actual glyph rectangles.
+    // PDF.js can put an entire line or sentence in one text span, so relying
+    // only on the browser caret can select the wrong part on mobile Safari.
+    function wordRangeAtPoint(x, y) {
+      const hit = document.elementFromPoint(x, y);
+      const span = hit && hit.closest('.textLayer span');
+      if (!span) return null;
+
+      let bestRange = null;
+      let bestDistance = Infinity;
+      const walker = document.createTreeWalker(span, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        const text = node.nodeValue || '';
+        if (!text) continue;
+        let words = [];
+        if (typeof Intl.Segmenter === 'function') {
+          for (const part of new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text)) {
+            if (part.isWordLike) words.push([part.index, part.index + part.segment.length]);
+          }
+        } else {
+          const expression = /[\p{L}\p{N}][\p{L}\p{M}\p{N}'’\-]*/gu;
+          let match;
+          while ((match = expression.exec(text))) words.push([match.index, match.index + match[0].length]);
+        }
+
+        for (const [start, end] of words) {
+          const range = document.createRange();
+          range.setStart(node, start);
+          range.setEnd(node, end);
+          for (const rect of range.getClientRects()) {
+            const dx = x < rect.left ? rect.left - x : x > rect.right ? x - rect.right : 0;
+            const dy = y < rect.top ? rect.top - y : y > rect.bottom ? y - rect.bottom : 0;
+            const distance = Math.hypot(dx, dy);
+            if (distance < bestDistance) {
+              bestDistance = distance;
+              bestRange = range.cloneRange();
+            }
+            if (distance === 0) return range;
+          }
+        }
+      }
+      return bestDistance <= 28 ? bestRange : null;
+    }
+
     let touchSelectionStart = null;
     pdfViewerArea.addEventListener('touchstart', (event) => {
       if (event.touches.length !== 1) {
@@ -1016,9 +1064,19 @@
         return;
       }
       const caret = caretRangeAtPoint(touch.clientX, touch.clientY);
-      touchSelectionStart = isPdfTextRange(caret)
-        ? { range: caret.cloneRange(), x: touch.clientX, y: touch.clientY }
+      const wordRange = wordRangeAtPoint(touch.clientX, touch.clientY);
+      touchSelectionStart = (wordRange || isPdfTextRange(caret))
+        ? { range: caret && isPdfTextRange(caret) ? caret.cloneRange() : wordRange.cloneRange(), wordRange,
+            x: touch.clientX, y: touch.clientY, moved: false }
         : null;
+    }, { passive: true });
+
+    pdfViewerArea.addEventListener('touchmove', (event) => {
+      if (!touchSelectionStart || event.touches.length !== 1) return;
+      const touch = event.touches[0];
+      if (Math.hypot(touch.clientX - touchSelectionStart.x, touch.clientY - touchSelectionStart.y) >= 12) {
+        touchSelectionStart.moved = true;
+      }
     }, { passive: true });
 
     pdfViewerArea.addEventListener('touchend', (event) => {
@@ -1027,22 +1085,23 @@
       if (!initial) return;
       const touch = event.changedTouches[0];
       const finish = caretRangeAtPoint(touch.clientX, touch.clientY);
-      if (!isPdfTextRange(finish)) return;
+      const finishWord = wordRangeAtPoint(touch.clientX, touch.clientY);
+      if (!finishWord && !isPdfTextRange(finish)) return;
 
-      const distance = Math.hypot(touch.clientX - initial.x, touch.clientY - initial.y);
+      const touchDistance = Math.hypot(touch.clientX - initial.x, touch.clientY - initial.y);
       let selectedRange;
-      if (distance < 8) {
-        selectedRange = wordRangeAt(initial.range);
+      if (!initial.moved && touchDistance < 12) {
+        selectedRange = finishWord || initial.wordRange || wordRangeAt(initial.range);
       } else {
-        const startWord = wordRangeAt(initial.range);
-        const finishWord = wordRangeAt(finish);
-        const startsFirst = startWord.compareBoundaryPoints(Range.START_TO_START, finishWord) <= 0;
+        const startWord = initial.wordRange || wordRangeAt(initial.range);
+        const endWord = finishWord || wordRangeAt(finish);
+        const startsFirst = startWord.compareBoundaryPoints(Range.START_TO_START, endWord) <= 0;
         selectedRange = document.createRange();
         if (startsFirst) {
           selectedRange.setStart(startWord.startContainer, startWord.startOffset);
-          selectedRange.setEnd(finishWord.endContainer, finishWord.endOffset);
+          selectedRange.setEnd(endWord.endContainer, endWord.endOffset);
         } else {
-          selectedRange.setStart(finishWord.startContainer, finishWord.startOffset);
+          selectedRange.setStart(endWord.startContainer, endWord.startOffset);
           selectedRange.setEnd(startWord.endContainer, startWord.endOffset);
         }
       }
