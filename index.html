@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>خريطتي الذهنية التفاعلية</title>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <style>
+    :root {
+      --bg-app: #f8fafc;
+      --border-subtle: #e2e8f0;
+      --text-main: #1e293b;
+      --text-muted: #64748b;
+
+      --red-bg: #fef2f2;
+      --red-border: #fca5a5;
+      --red-text: #b91c1c;
+      --red-dot: #ef4444;
+
+      --green-bg: #f0fdf4;
+      --green-border: #86efac;
+      --green-text: #15803d;
+      --green-dot: #22c55e;
+
+      --yellow-bg: #fefce8;
+      --yellow-border: #fde047;
+      --yellow-text: #854d0e;
+      --yellow-dot: #eab308;
+
+      --gray-bg: #f1f5f9;
+      --gray-border: #cbd5e1;
+      --gray-text: #334155;
+      --gray-dot: #64748b;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Tajawal', sans-serif;
+    }
+
+    body {
+      height: 100vh;
+      overflow: hidden;
+      background-color: var(--bg-app);
+      color: var(--text-main);
+      display: flex;
+      flex-direction: row;
+      user-select: none; /* منع تحديد عناصر الواجهة بالخطأ */
+    }
+
+    /* ================= الشاشة اليمنى: عارض PDF ================= */
+    .pdf-pane {
+      width: 50%;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background-color: #f1f5f9;
+      border-left: 1px solid var(--border-subtle);
+      position: relative;
+    }
+
+    .pdf-viewer-area {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 24px;
+      scroll-behavior: smooth;
+    }
+
+    .upload-placeholder {
+      margin: auto;
+      text-align: center;
+      background: #ffffff;
+      border: 2px dashed #cbd5e1;
+      border-radius: 16px;
+      padding: 48px 36px;
+      max-width: 400px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .upload-placeholder:hover {
+      border-color: #94a3b8;
+      background: #f8fafc;
+    }
+
+    .upload-placeholder svg {
+      width: 48px;
+      height: 48px;
+      color: #64748b;
+      margin-bottom: 14px;
+    }
+
+    .upload-placeholder h2 {
+      font-size: 18px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .upload-placeholder p {
+      font-size: 14px;
+      color: var(--text-muted);
+    }
+
+    /* حاوية كل صفحة PDF */
+    .pdf-page-wrapper {
+      position: relative;
+      background: #ffffff;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+      border-radius: 6px;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+
+    .pdf-page-wrapper canvas {
+      display: block;
+      pointer-events: none;
+    }
+
+    /* طبقة النصوص الدقيقة للتحديد */
+    .textLayer {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      line-height: 1;
+      text-size-adjust: none;
+      forced-color-adjust: none;
+      transform-origin: 0 0;
+      z-index: 2;
+      user-select: text;
+      -webkit-user-select: text;
+      cursor: text;
+    }
+
+    .textLayer span,
+    .textLayer br {
+      color: transparent;
+      position: absolute;
+      white-space: pre;
+      cursor: text;
+      transform-origin: 0% 0%;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    .textLayer ::selection {
+      background: rgba(59, 130, 246, 0.32);
+    }
+
+    .textLayer ::-moz-selection {
+      background: rgba(59, 130, 246, 0.32);
+    }
+
+    /* شريط سفلي هادئ للتحكم */
+    .bottom-bar {
+      height: 46px;
+      background: #ffffff;
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      font-size: 13px;
+      color: var(--text-muted);
+      z-index: 10;
+    }
+
+    .btn-subtle {
+      background: #f8fafc;
+      border: 1px solid var(--border-subtle);
+      color: var(--text-main);
+      padding: 5px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .btn-subtle:hover {
+      background: #f1f5f9;
+      border-color: #cbd5e1;
+    }
+
+    .btn-subtle:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    /* ================= الشاشة اليسرى: الخريطة الذهنية ================= */
+    .map-pane {
+      width: 50%;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background-color: #ffffff;
+      background-image: radial-gradient(#e2e8f0 1px, transparent 1px);
+      background-size: 20px 20px;
+      position: relative;
+    }
+
+    .map-canvas {
+      flex: 1;
+      overflow-y: auto;
+      padding: 28px 28px 60px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+
+    /* الحالة الافتراضية المفرغة */
+    .empty-root-placeholder {
+      border: 1.5px dashed var(--red-border);
+      background-color: var(--red-bg);
+      color: #dc2626;
+      opacity: 0.78;
+      padding: 16px 22px;
+      border-radius: 12px;
+      font-size: 17px;
+      font-weight: 700;
+      text-align: center;
+      max-width: 340px;
+      margin: 40px auto;
+      transition: opacity 0.2s;
+    }
+
+    /* هيكل الشجرة الذهنية */
+    .topic-group {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      animation: fadeIn 0.2s ease;
+    }
+
+    /* 1. العنوان الرئيسي (أحمر) */
+    .node-main {
+      background-color: var(--red-bg);
+      border: 1.5px solid var(--red-border);
+      color: var(--red-text);
+      padding: 12px 16px;
+      border-radius: 12px;
+      font-size: 16px;
+      font-weight: 700;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      box-shadow: 0 2px 6px rgba(239, 68, 68, 0.06);
+      user-select: text;
+    }
+
+    .children-branch {
+      margin-right: 22px;
+      padding-right: 16px;
+      border-right: 2px solid #e2e8f0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .subtopic-group {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      animation: fadeIn 0.2s ease;
+    }
+
+    /* 2. العنوان الفرعي (أخضر) */
+    .node-sub {
+      background-color: var(--green-bg);
+      border: 1.5px solid var(--green-border);
+      color: var(--green-text);
+      padding: 9px 14px;
+      border-radius: 10px;
+      font-size: 15px;
+      font-weight: 700;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      user-select: text;
+    }
+
+    .details-branch {
+      margin-right: 20px;
+      padding-right: 14px;
+      border-right: 2px dashed #cbd5e1;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    /* 3. الشرح والمفاهيم (أصفر) */
+    .node-explain {
+      background-color: var(--yellow-bg);
+      border: 1px solid var(--yellow-border);
+      color: var(--yellow-text);
+      padding: 8px 13px;
+      border-radius: 9px;
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 1.55;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      animation: fadeIn 0.2s ease;
+      user-select: text;
+    }
+
+    /* 4. الأمثلة والحالات (رمادي) */
+    .node-example {
+      background-color: var(--gray-bg);
+      border: 1px solid var(--gray-border);
+      color: var(--gray-text);
+      padding: 7px 13px;
+      border-radius: 9px;
+      font-size: 13.5px;
+      font-weight: 400;
+      line-height: 1.5;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      animation: fadeIn 0.2s ease;
+      user-select: text;
+    }
+
+    .node-text {
+      flex: 1;
+      word-break: break-word;
+    }
+
+    .node-delete {
+      background: transparent;
+      border: none;
+      color: inherit;
+      opacity: 0.4;
+      cursor: pointer;
+      font-size: 16px;
+      line-height: 1;
+      padding: 2px 4px;
+      border-radius: 4px;
+      transition: opacity 0.15s;
+    }
+
+    .node-delete:hover {
+      opacity: 1;
+      background: rgba(0, 0, 0, 0.05);
+    }
+
+    /* ================= القائمة العائمة للألوان الأربعة ================= */
+    .floating-palette {
+      position: fixed;
+      display: none;
+      align-items: center;
+      gap: 6px;
+      background: #ffffff;
+      padding: 6px 8px;
+      border-radius: 999px;
+      box-shadow: 0 10px 25px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.08);
+      border: 1px solid #e2e8f0;
+      z-index: 9999;
+      transform: translate(-50%, -100%);
+      margin-top: -10px;
+      animation: popIn 0.14s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .color-pill {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid transparent;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.1s ease, filter 0.1s ease;
+    }
+
+    .color-pill:hover {
+      transform: translateY(-1px);
+      filter: brightness(0.96);
+    }
+
+    .color-pill:active {
+      transform: scale(0.96);
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    .pill-red {
+      background: var(--red-bg);
+      color: var(--red-text);
+      border-color: var(--red-border);
+    }
+    .pill-red .dot { background: var(--red-dot); }
+
+    .pill-green {
+      background: var(--green-bg);
+      color: var(--green-text);
+      border-color: var(--green-border);
+    }
+    .pill-green .dot { background: var(--green-dot); }
+
+    .pill-yellow {
+      background: var(--yellow-bg);
+      color: var(--yellow-text);
+      border-color: var(--yellow-border);
+    }
+    .pill-yellow .dot { background: var(--yellow-dot); }
+
+    .pill-gray {
+      background: var(--gray-bg);
+      color: var(--gray-text);
+      border-color: var(--gray-border);
+    }
+    .pill-gray .dot { background: var(--gray-dot); }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes popIn {
+      from { opacity: 0; transform: translate(-50%, -90%) scale(0.95); }
+      to { opacity: 1; transform: translate(-50%, -100%) scale(1); }
+    }
+
+    /* تنسيق الطباعة / الحفظ كـ PDF */
+    @media print {
+      .pdf-pane, .bottom-bar, .floating-palette, .node-delete {
+        display: none !important;
+      }
+      .map-pane {
+        width: 100% !important;
+        height: auto !important;
+        background: #ffffff !important;
+      }
+      .map-canvas {
+        overflow: visible !important;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- الشاشة اليمنى: عارض السلايدات PDF -->
+  <section class="pdf-pane">
+    <div class="pdf-viewer-area" id="pdfViewerArea">
+      <div class="upload-placeholder" id="uploadTrigger">
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 16.5V9.75m0 0l3 3m-3-3l-3 3M6.75 19.5a4.5 4.5 0 01-1.41-8.775 5.25 5.25 0 0110.233-2.33 3 3 0 013.758 3.848A3.752 3.752 0 0118 19.5H6.75z" />
+        </svg>
+        <h2>أرفقي ملف المادة (PDF)</h2>
+        <p>اضغطي هنا لاختيار السلايدات، ثم ظلّلي أي جملة لتحويلها فوراً للخريطة</p>
+      </div>
+      <input type="file" id="pdfInput" accept="application/pdf" hidden />
+    </div>
+
+    <div class="bottom-bar">
+      <div style="display:flex; gap:8px; align-items:center;">
+        <button class="btn-subtle" id="changeFileBtn">تغيير الملف</button>
+        <span id="pageIndicator">لم يتم رفع ملف</span>
+      </div>
+      <div style="display:flex; gap:6px;">
+        <button class="btn-subtle" id="prevSlideBtn" disabled>السابق</button>
+        <button class="btn-subtle" id="nextSlideBtn" disabled>السلايد التالي</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- الشاشة اليسرى: الخريطة الذهنية -->
+  <section class="map-pane">
+    <div class="map-canvas" id="mapCanvas">
+      <div class="empty-root-placeholder" id="emptyRootBox">
+        العنوان الرئيسي
+      </div>
+    </div>
+
+    <div class="bottom-bar">
+      <span style="font-size:12px;">أحمر: رئيسي • أخضر: فرعي • أصفر: شرح • رمادي: مثال</span>
+      <div style="display:flex; gap:6px;">
+        <button class="btn-subtle" id="clearMapBtn">تفريغ</button>
+        <button class="btn-subtle" onclick="window.print()">حفظ PDF</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- القائمة العائمة فوق النص المظلل -->
+  <div class="floating-palette" id="floatingPalette">
+    <button class="color-pill pill-red" data-type="main">
+      <span class="dot"></span> رئيسي
+    </button>
+    <button class="color-pill pill-green" data-type="sub">
+      <span class="dot"></span> فرعي
+    </button>
+    <button class="color-pill pill-yellow" data-type="explain">
+      <span class="dot"></span> شرح
+    </button>
+    <button class="color-pill pill-gray" data-type="example">
+      <span class="dot"></span> مثال
+    </button>
+  </div>
+
+  <script>
+    // إعداد مكتبة PDF.js
+    pdfjsLib.GlobalWorkerOptions.workerSrc =
+      'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+    const pdfInput = document.getElementById('pdfInput');
+    const uploadTrigger = document.getElementById('uploadTrigger');
+    const changeFileBtn = document.getElementById('changeFileBtn');
+    const pdfViewerArea = document.getElementById('pdfViewerArea');
+    const pageIndicator = document.getElementById('pageIndicator');
+    const prevSlideBtn = document.getElementById('prevSlideBtn');
+    const nextSlideBtn = document.getElementById('nextSlideBtn');
+
+    const mapCanvas = document.getElementById('mapCanvas');
+    const emptyRootBox = document.getElementById('emptyRootBox');
+    const clearMapBtn = document.getElementById('clearMapBtn');
+    const floatingPalette = document.getElementById('floatingPalette');
+
+    let pdfDoc = null;
+    let totalPages = 0;
+    let currentPage = 1;
+    let selectedTextCache = '';
+
+    // تتبع آخر عقدة نشطة لربط التفرعات تلقائياً
+    let currentMainBranch = null;
+    let currentSubBranch = null;
+
+    // فتح نافذة اختيار الملف
+    uploadTrigger.addEventListener('click', () => pdfInput.click());
+    changeFileBtn.addEventListener('click', () => pdfInput.click());
+
+    pdfInput.addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      const arrayBuffer = await file.arrayBuffer();
+      pdfDoc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      totalPages = pdfDoc.numPages;
+      currentPage = 1;
+
+      pdfViewerArea.innerHTML = '';
+      updatePaginationUI();
+
+      for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+        await renderPage(pageNum);
+      }
+    });
+
+    async function renderPage(pageNum) {
+      const page = await pdfDoc.getPage(pageNum);
+      const containerWidth = pdfViewerArea.clientWidth - 40;
+      const unscaledViewport = page.getViewport({ scale: 1 });
+      const scale = Math.min(containerWidth / unscaledViewport.width, 1.6);
+      const viewport = page.getViewport({ scale });
+
+      const wrapper = document.createElement('div');
+      wrapper.className = 'pdf-page-wrapper';
+      wrapper.id = `page-${pageNum}`;
+      wrapper.style.width = `${viewport.width}px`;
+      wrapper.style.height = `${viewport.height}px`;
+
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      const outputScale = window.devicePixelRatio || 1;
+
+      canvas.width = Math.floor(viewport.width * outputScale);
+      canvas.height = Math.floor(viewport.height * outputScale);
+      canvas.style.width = `${viewport.width}px`;
+      canvas.style.height = `${viewport.height}px`;
+
+      const transform = outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : null;
+      await page.render({ canvasContext: ctx, transform, viewport }).promise;
+
+      // إنشاء طبقة النصوص الدقيقة للتظليل
+      const textLayerDiv = document.createElement('div');
+      textLayerDiv.className = 'textLayer';
+      textLayerDiv.style.setProperty('--scale-factor', scale);
+
+      wrapper.appendChild(canvas);
+      wrapper.appendChild(textLayerDiv);
+      pdfViewerArea.appendChild(wrapper);
+
+      const textContent = await page.getTextContent();
+      await pdfjsLib.renderTextLayer({
+        textContentSource: textContent,
+        container: textLayerDiv,
+        viewport: viewport,
+        textDivs: []
+      }).promise;
+    }
+
+    // تحديث مؤشر الصفحات أثناء التمرير
+    pdfViewerArea.addEventListener('scroll', () => {
+      if (!totalPages) return;
+      const wrappers = document.querySelectorAll('.pdf-page-wrapper');
+      const viewerTop = pdfViewerArea.getBoundingClientRect().top;
+
+      wrappers.forEach((w, idx) => {
+        const rect = w.getBoundingClientRect();
+        if (rect.top <= viewerTop + 150 && rect.bottom >= viewerTop + 150) {
+          currentPage = idx + 1;
+          updatePaginationUI();
+        }
+      });
+    });
+
+    function updatePaginationUI() {
+      if (!totalPages) {
+        pageIndicator.textContent = 'لم يتم رفع ملف';
+        prevSlideBtn.disabled = true;
+        nextSlideBtn.disabled = true;
+        return;
+      }
+      pageIndicator.textContent = `سلايد ${currentPage} من ${totalPages}`;
+      prevSlideBtn.disabled = currentPage <= 1;
+      nextSlideBtn.disabled = currentPage >= totalPages;
+    }
+
+    prevSlideBtn.addEventListener('click', () => {
+      if (currentPage > 1) {
+        currentPage--;
+        document.getElementById(`page-${currentPage}`)?.scrollIntoView({ behavior: 'smooth' });
+        updatePaginationUI();
+      }
+    });
+
+    nextSlideBtn.addEventListener('click', () => {
+      if (currentPage < totalPages) {
+        currentPage++;
+        document.getElementById(`page-${currentPage}`)?.scrollIntoView({ behavior: 'smooth' });
+        updatePaginationUI();
+      }
+    });
+
+    // إظهار قائمة الألوان العائمة فور تظليل أي نص داخل الـ PDF
+    document.addEventListener('mouseup', (e) => {
+      // تجاهل الضغط على أزرار القائمة العائمة نفسها
+      if (floatingPalette.contains(e.target)) return;
+
+      setTimeout(() => {
+        const selection = window.getSelection();
+        const text = selection ? selection.toString().trim() : '';
+
+        if (!text || selection.rangeCount === 0) {
+          floatingPalette.style.display = 'none';
+          return;
+        }
+
+        // التأكد أن التظليل تم داخل قسم الـ PDF فقط
+        const anchorNode = selection.anchorNode;
+        const containerEl = anchorNode.nodeType === 3 ? anchorNode.parentElement : anchorNode;
+        if (!pdfViewerArea.contains(containerEl)) {
+          floatingPalette.style.display = 'none';
+          return;
+        }
+
+        selectedTextCache = text.replace(/\s+/g, ' ');
+        const range = selection.getRangeAt(0);
+        const rect = range.getBoundingClientRect();
+
+        if (rect.width === 0 && rect.height === 0) return;
+
+        // ضبط موقع القائمة العائمة فوق التظليل مع مراعاة حدود الشاشة
+        let leftPos = rect.left + rect.width / 2;
+        let topPos = rect.top;
+
+        leftPos = Math.max(150, Math.min(window.innerWidth - 150, leftPos));
+        if (topPos < 55) {
+          topPos = rect.bottom + 52;
+        }
+
+        floatingPalette.style.left = `${leftPos}px`;
+        floatingPalette.style.top = `${topPos}px`;
+        floatingPalette.style.display = 'flex';
+      }, 10);
+    });
+
+    // إخفاء القائمة عند التمرير
+    pdfViewerArea.addEventListener('scroll', () => {
+      floatingPalette.style.display = 'none';
+    });
+
+    // إضافة النص المحدد إلى الخريطة الذهنية عند اختيار اللون
+    document.querySelectorAll('.color-pill').forEach((btn) => {
+      btn.addEventListener('mousedown', (e) => {
+        e.preventDefault(); // الحفاظ على التحديد حتى لحظة النقر
+        const type = btn.getAttribute('data-type');
+        if (selectedTextCache) {
+          addNodeToMindMap(type, selectedTextCache);
+          window.getSelection().removeAllRanges();
+          floatingPalette.style.display = 'none';
+          selectedTextCache = '';
+        }
+      });
+    });
+
+    function addNodeToMindMap(type, text) {
+      if (emptyRootBox) {
+        emptyRootBox.style.display = 'none';
+      }
+
+      if (type === 'main') {
+        const topicGroup = document.createElement('div');
+        topicGroup.className = 'topic-group';
+
+        const mainNode = createNodeElement('node-main', text, () => {
+          topicGroup.remove();
+          if (currentMainBranch === childrenBranch) {
+            currentMainBranch = null;
+            currentSubBranch = null;
+          }
+          checkEmptyState();
+        });
+
+        const childrenBranch = document.createElement('div');
+        childrenBranch.className = 'children-branch';
+
+        topicGroup.appendChild(mainNode);
+        topicGroup.appendChild(childrenBranch);
+        mapCanvas.appendChild(topicGroup);
+
+        currentMainBranch = childrenBranch;
+        currentSubBranch = null;
+      } 
+      else if (type === 'sub') {
+        // إذا لم يُضف عنوان رئيسي بعد، ننشئ حاوية افتراضية
+        if (!currentMainBranch) {
+          addNodeToMindMap('main', 'عنوان رئيسي');
+        }
+
+        const subtopicGroup = document.createElement('div');
+        subtopicGroup.className = 'subtopic-group';
+
+        const subNode = createNodeElement('node-sub', text, () => {
+          subtopicGroup.remove();
+          if (currentSubBranch === detailsBranch) {
+            currentSubBranch = null;
+          }
+        });
+
+        const detailsBranch = document.createElement('div');
+        detailsBranch.className = 'details-branch';
+
+        subtopicGroup.appendChild(subNode);
+        subtopicGroup.appendChild(detailsBranch);
+        currentMainBranch.appendChild(subtopicGroup);
+
+        currentSubBranch = detailsBranch;
+      } 
+      else if (type === 'explain' || type === 'example') {
+        if (!currentMainBranch) {
+          addNodeToMindMap('main', 'عنوان رئيسي');
+        }
+
+        const className = type === 'explain' ? 'node-explain' : 'node-example';
+        const targetContainer = currentSubBranch || currentMainBranch;
+
+        const detailNode = createNodeElement(className, text, () => {
+          detailNode.remove();
+        });
+
+        targetContainer.appendChild(detailNode);
+      }
+
+      // تمرير تلقائي لأسفل الخريطة لرؤية العنصر المضاف
+      mapCanvas.scrollTo({ top: mapCanvas.scrollHeight, behavior: 'smooth' });
+    }
+
+    function createNodeElement(className, text, onDelete) {
+      const div = document.createElement('div');
+      div.className = className;
+
+      const span = document.createElement('span');
+      span.className = 'node-text';
+      span.textContent = text;
+
+      const delBtn = document.createElement('button');
+      delBtn.className = 'node-delete';
+      delBtn.title = 'حذف';
+      delBtn.innerHTML = '×';
+      delBtn.addEventListener('click', onDelete);
+
+      div.appendChild(span);
+      div.appendChild(delBtn);
+      return div;
+    }
+
+    function checkEmptyState() {
+      const hasTopics = mapCanvas.querySelectorAll('.topic-group').length > 0;
+      if (!hasTopics && emptyRootBox) {
+        emptyRootBox.style.display = 'block';
+      }
+    }
+
+    // تفريغ الخريطة بالكامل
+    clearMapBtn.addEventListener('click', () => {
+      mapCanvas.querySelectorAll('.topic-group').forEach(el => el.remove());
+      currentMainBranch = null;
+      currentSubBranch = null;
+      checkEmptyState();
+    });
+  </script>
+</body>
+</html>
