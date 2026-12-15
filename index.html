@@ -546,11 +546,12 @@
         padding: 10px 8px;
       }
 
-      /* على iPhone قد يحدد الضغط المطوّل صفحة PDF كاملة؛ استخدم مربع النص بدل صورة السلايد. */
-      .pdf-page-wrapper,
-      .pdf-page-wrapper * {
-        user-select: none !important;
-        -webkit-user-select: none !important;
+      /* إبقاء طبقة كلمات PDF قابلة للتحديد مباشرة على iPhone. */
+      .textLayer,
+      .textLayer span,
+      .textLayer br {
+        user-select: text !important;
+        -webkit-user-select: text !important;
       }
 
       .text-picker {
@@ -582,7 +583,7 @@
           <path stroke-linecap="round" stroke-linejoin="round" d="M12 16.5V9.75m0 0l3 3m-3-3l-3 3M6.75 19.5a4.5 4.5 0 01-1.41-8.775 5.25 5.25 0 0110.233-2.33 3 3 0 013.758 3.848A3.752 3.752 0 0118 19.5H6.75z" />
         </svg>
         <h2>أرفقي ملف المادة (PDF)</h2>
-        <p>على الهاتف: بعد فتح السلايد اضغطي «تحديد نص» أسفل العارض، ثم ظلّلي الكلمات داخل مربع النص واختاري اللون.</p>
+        <p>على الهاتف: المسّي الكلمة أو اسحبي على النص داخل السلايد مباشرة، ثم اختاري اللون المناسب للخريطة.</p>
       </div>
     </div>
     <input type="file" id="pdfInput" accept="application/pdf" hidden />
@@ -892,7 +893,7 @@
         return;
       }
 
-      selectedTextCache = text; // لا نغيّر المسافات أو الأسطر في النص المحدد
+      selectedTextCache = textFromPdfRange(range) || text; // نضيف المسافات المرئية بين كتل PDF دون ضغطها
       const rect = range.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) return;
 
@@ -909,10 +910,153 @@
       floatingPalette.style.top = `${topPos}px`;
     }
 
+    function textFromPdfRange(range) {
+      if (range.startContainer.nodeType !== 3 || range.endContainer.nodeType !== 3) return range.toString();
+      const walker = document.createTreeWalker(pdfViewerArea, NodeFilter.SHOW_TEXT);
+      let node;
+      let started = false;
+      let previousSpan = null;
+      let result = '';
+
+      while ((node = walker.nextNode())) {
+        const span = node.parentElement?.closest('.textLayer span');
+        if (!span) continue;
+        if (!started) {
+          if (node !== range.startContainer) continue;
+          started = true;
+        }
+        const from = node === range.startContainer ? range.startOffset : 0;
+        const to = node === range.endContainer ? range.endOffset : node.nodeValue.length;
+        const piece = node.nodeValue.slice(from, to);
+        if (piece) {
+          if (previousSpan && previousSpan !== span && result && !/\s$/.test(result) && !/^\s/.test(piece)) {
+            const a = previousSpan.getBoundingClientRect();
+            const b = span.getBoundingClientRect();
+            const lineHeight = Math.max(a.height, b.height, 1);
+            const lineBreak = Math.abs(a.top - b.top) > lineHeight * 0.65 || previousSpan.dataset.hasEol === 'true';
+            const gap = a.right < b.left ? b.left - a.right : b.right < a.left ? a.left - b.right : 0;
+            if (lineBreak) result += '\n';
+            else if (gap > lineHeight * 0.12 && !/^[,.;:!?،؛؟)\]}]/.test(piece)) result += ' ';
+          }
+          result += piece;
+          previousSpan = span;
+        }
+        if (node === range.endContainer) break;
+      }
+      return started && result ? result : range.toString();
+    }
+
     function schedulePaletteUpdate() {
       clearTimeout(selectionUpdateTimer);
       selectionUpdateTimer = setTimeout(showPaletteForSelection, 80);
     }
+
+    // Safari/iPhone may expand a long-press to the whole PDF page. Rebuild the
+    // selection from the actual touch points in PDF.js's text layer instead.
+    function caretRangeAtPoint(x, y) {
+      if (document.caretRangeFromPoint) return document.caretRangeFromPoint(x, y);
+      if (document.caretPositionFromPoint) {
+        const position = document.caretPositionFromPoint(x, y);
+        if (!position) return null;
+        const range = document.createRange();
+        range.setStart(position.offsetNode, position.offset);
+        range.collapse(true);
+        return range;
+      }
+      return null;
+    }
+
+    function isPdfTextRange(range) {
+      if (!range) return false;
+      const node = range.startContainer;
+      const element = node.nodeType === 3 ? node.parentElement : node;
+      return !!element && pdfViewerArea.contains(element) && !!element.closest('.textLayer');
+    }
+
+    function wordRangeAt(caret) {
+      const node = caret.startContainer;
+      if (node.nodeType !== 3) return caret.cloneRange();
+      const text = node.nodeValue || '';
+      if (!text.length) return caret.cloneRange();
+      let offset = Math.min(caret.startOffset, text.length - 1);
+      let start = offset;
+      let end = offset + 1;
+
+      if (typeof Intl.Segmenter === 'function') {
+        const segments = new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text);
+        for (const part of segments) {
+          if (offset >= part.index && offset < part.index + part.segment.length && part.isWordLike) {
+            start = part.index;
+            end = part.index + part.segment.length;
+            break;
+          }
+        }
+      }
+      if (start === offset && end === offset + 1 && !/[\s،؛,.!?]/.test(text[offset])) {
+        while (start > 0 && !/[\s،؛,.!?]/.test(text[start - 1])) start--;
+        while (end < text.length && !/[\s،؛,.!?]/.test(text[end])) end++;
+      }
+
+      const result = document.createRange();
+      result.setStart(node, start);
+      result.setEnd(node, end);
+      return result;
+    }
+
+    let touchSelectionStart = null;
+    pdfViewerArea.addEventListener('touchstart', (event) => {
+      if (event.touches.length !== 1) {
+        touchSelectionStart = null;
+        return;
+      }
+      const touch = event.changedTouches[0];
+      const hit = document.elementFromPoint(touch.clientX, touch.clientY);
+      if (!hit || !hit.closest('.textLayer')) {
+        touchSelectionStart = null;
+        return;
+      }
+      const caret = caretRangeAtPoint(touch.clientX, touch.clientY);
+      touchSelectionStart = isPdfTextRange(caret)
+        ? { range: caret.cloneRange(), x: touch.clientX, y: touch.clientY }
+        : null;
+    }, { passive: true });
+
+    pdfViewerArea.addEventListener('touchend', (event) => {
+      const initial = touchSelectionStart;
+      touchSelectionStart = null;
+      if (!initial) return;
+      const touch = event.changedTouches[0];
+      const finish = caretRangeAtPoint(touch.clientX, touch.clientY);
+      if (!isPdfTextRange(finish)) return;
+
+      const distance = Math.hypot(touch.clientX - initial.x, touch.clientY - initial.y);
+      let selectedRange;
+      if (distance < 8) {
+        selectedRange = wordRangeAt(initial.range);
+      } else {
+        const startWord = wordRangeAt(initial.range);
+        const finishWord = wordRangeAt(finish);
+        const startsFirst = startWord.compareBoundaryPoints(Range.START_TO_START, finishWord) <= 0;
+        selectedRange = document.createRange();
+        if (startsFirst) {
+          selectedRange.setStart(startWord.startContainer, startWord.startOffset);
+          selectedRange.setEnd(finishWord.endContainer, finishWord.endOffset);
+        } else {
+          selectedRange.setStart(finishWord.startContainer, finishWord.startOffset);
+          selectedRange.setEnd(startWord.endContainer, startWord.endOffset);
+        }
+      }
+
+      if (selectedRange.collapsed || !selectedRange.toString()) return;
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(selectedRange);
+      showPaletteForSelection();
+    }, { passive: true });
+
+    pdfViewerArea.addEventListener('contextmenu', (event) => {
+      if (event.target.closest('.textLayer')) event.preventDefault();
+    });
 
     document.addEventListener('mouseup', (e) => {
       if (!floatingPalette.contains(e.target)) schedulePaletteUpdate();
