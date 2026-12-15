@@ -62,6 +62,44 @@
       position: relative;
     }
 
+    .selection-mode-bar {
+      flex: 0 0 auto;
+      min-height: 58px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 12px;
+      background: #ffffff;
+      border-bottom: 1px solid var(--border-subtle);
+      z-index: 12;
+    }
+
+    .selection-mode-button {
+      flex: 0 0 auto;
+      min-height: 42px;
+      padding: 8px 16px;
+      border: 1px solid #2563eb;
+      border-radius: 10px;
+      background: #2563eb;
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .selection-mode-button[aria-pressed="true"] {
+      background: #15803d;
+      border-color: #15803d;
+    }
+
+    .selection-mode-hint {
+      flex: 1 1 100px;
+      color: var(--text-muted);
+      font-size: 13px;
+      line-height: 1.4;
+    }
+
     .pdf-viewer-area {
       flex: 1;
       overflow-y: auto;
@@ -537,6 +575,10 @@
         border-bottom: 1px solid var(--border-subtle);
       }
 
+      .selection-mode-bar { gap: 8px; min-height: 62px; padding: 6px 8px; }
+      .selection-mode-button { min-height: 40px; padding: 7px 11px; font-size: 13px; }
+      .selection-mode-hint { font-size: 12px; }
+
       .map-pane {
         height: 42vh;
         height: 42dvh;
@@ -574,12 +616,25 @@
       .pdf-pane > .bottom-bar > div { gap: 4px !important; }
       .pdf-pane > .bottom-bar .btn-subtle { padding: 5px 8px; font-size: 12px; }
     }
+
+    @media (max-width: 360px) {
+      .selection-mode-hint { display: none; }
+      .selection-mode-button { width: 100%; }
+    }
   </style>
 </head>
 <body>
 
   <!-- الشاشة اليمنى: عارض السلايدات PDF -->
   <section class="pdf-pane">
+    <div class="selection-mode-bar">
+      <button type="button" id="slideSelectionMode" class="selection-mode-button" aria-pressed="false">
+        ابدئي تحديد النص من السلايد
+      </button>
+      <p id="slideSelectionHint" class="selection-mode-hint" aria-live="polite">
+        اضغطي الزر، ثم المسّي الكلمة أو اسحبي على عبارة داخل السلايد، وبعدها اختاري لونها.
+      </p>
+    </div>
     <div class="pdf-viewer-area" id="pdfViewerArea">
       <div class="upload-placeholder" id="uploadTrigger">
         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6">
@@ -661,6 +716,8 @@
     const uploadTrigger = document.getElementById('uploadTrigger');
     const changeFileBtn = document.getElementById('changeFileBtn');
     const pdfViewerArea = document.getElementById('pdfViewerArea');
+    const slideSelectionModeButton = document.getElementById('slideSelectionMode');
+    const slideSelectionHint = document.getElementById('slideSelectionHint');
     const pageIndicator = document.getElementById('pageIndicator');
     const prevSlideBtn = document.getElementById('prevSlideBtn');
     const nextSlideBtn = document.getElementById('nextSlideBtn');
@@ -678,6 +735,7 @@
     let totalPages = 0;
     let currentPage = 1;
     let selectedTextCache = '';
+    let slideSelectionMode = false;
     const pageTextByNumber = new Map();
     const pageTextDraftByNumber = new Map();
     const MAP_STORAGE_KEY = 'interactiveMindMap.v2';
@@ -689,6 +747,19 @@
     // فتح نافذة اختيار الملف
     uploadTrigger.addEventListener('click', () => pdfInput.click());
     changeFileBtn.addEventListener('click', () => pdfInput.click());
+    slideSelectionModeButton.addEventListener('click', () => {
+      slideSelectionMode = !slideSelectionMode;
+      slideSelectionModeButton.setAttribute('aria-pressed', String(slideSelectionMode));
+      slideSelectionModeButton.textContent = slideSelectionMode
+        ? 'إيقاف وضع التحديد'
+        : 'ابدئي تحديد النص من السلايد';
+      slideSelectionHint.textContent = slideSelectionMode
+        ? 'وضع التحديد مفعّل: المسّي كلمة أو اسحبي على عبارة، ثم اختاري أحد ألوان التصنيف.'
+        : 'اضغطي الزر، ثم المسّي الكلمة أو اسحبي على عبارة داخل السلايد، وبعدها اختاري لونها.';
+      window.getSelection()?.removeAllRanges();
+      floatingPalette.style.display = 'none';
+      selectedTextCache = '';
+    });
     textPickerToggle.addEventListener('click', () => {
       const isOpen = textPicker.classList.toggle('open');
       textPicker.setAttribute('aria-hidden', String(!isOpen));
@@ -911,6 +982,9 @@
 
       floatingPalette.style.left = `${leftPos}px`;
       floatingPalette.style.top = `${topPos}px`;
+      if (slideSelectionMode) {
+        slideSelectionHint.textContent = 'تم تحديد النص؛ اختاري لونه من الأزرار، أو حددي كلمة أخرى.';
+      }
     }
 
     function textFromPdfRange(range) {
@@ -1053,6 +1127,10 @@
 
     let touchSelectionStart = null;
     pdfViewerArea.addEventListener('touchstart', (event) => {
+      if (!slideSelectionMode) {
+        touchSelectionStart = null;
+        return;
+      }
       if (event.touches.length !== 1) {
         touchSelectionStart = null;
         return;
