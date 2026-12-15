@@ -339,7 +339,48 @@
     .node-text {
       flex: 1;
       word-break: break-word;
+      white-space: pre-wrap; /* إبقاء المسافات والأسطر كما حددها المستخدم */
     }
+
+    .text-picker {
+      position: absolute;
+      inset: 10px;
+      z-index: 30;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      padding: 14px;
+      background: #ffffff;
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.22);
+    }
+
+    .text-picker.open { display: flex; }
+    .text-picker-header { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+    .text-picker-header h3 { font-size:16px; }
+    .text-picker-help { color:var(--text-muted); font-size:13px; line-height:1.5; }
+    #pageTextEditor {
+      flex: 1;
+      min-height: 100px;
+      width: 100%;
+      resize: none;
+      padding: 12px;
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      color: var(--text-main);
+      background: #f8fafc;
+      font: 16px/1.8 'Tajawal', sans-serif;
+      direction: auto;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    .text-picker-colors { display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap:8px; }
+    .text-picker-colors button { min-height:42px; border-radius:9px; font-weight:700; cursor:pointer; }
+    .pick-main { background:var(--red-bg); color:var(--red-text); border:1px solid var(--red-border); }
+    .pick-sub { background:var(--green-bg); color:var(--green-text); border:1px solid var(--green-border); }
+    .pick-explain { background:var(--yellow-bg); color:var(--yellow-text); border:1px solid var(--yellow-border); }
+    .pick-example { background:var(--gray-bg); color:var(--gray-text); border:1px solid var(--gray-border); }
 
     .node-delete {
       background: transparent;
@@ -504,6 +545,16 @@
       .pdf-viewer-area {
         padding: 10px 8px;
       }
+
+      .pdf-pane > .bottom-bar {
+        height: auto;
+        min-height: 46px;
+        padding: 6px;
+        gap: 4px;
+        flex-wrap: wrap;
+      }
+      .pdf-pane > .bottom-bar > div { gap: 4px !important; }
+      .pdf-pane > .bottom-bar .btn-subtle { padding: 5px 8px; font-size: 12px; }
     }
   </style>
 </head>
@@ -519,8 +570,8 @@
         <h2>أرفقي ملف المادة (PDF)</h2>
         <p>اضغطي هنا لاختيار السلايدات، ثم ظلّلي أي جملة لتحويلها فوراً للخريطة</p>
       </div>
-      <input type="file" id="pdfInput" accept="application/pdf" hidden />
     </div>
+    <input type="file" id="pdfInput" accept="application/pdf" hidden />
 
     <div class="bottom-bar">
       <div style="display:flex; gap:8px; align-items:center;">
@@ -530,8 +581,24 @@
       <div style="display:flex; gap:6px;">
         <button class="btn-subtle" id="prevSlideBtn" disabled>السابق</button>
         <button class="btn-subtle" id="nextSlideBtn" disabled>السلايد التالي</button>
+        <button class="btn-subtle" id="textPickerToggle" type="button">اختيار نص</button>
       </div>
     </div>
+
+    <section class="text-picker" id="textPicker" aria-label="اختيار نص من السلايد" aria-hidden="true">
+      <div class="text-picker-header">
+        <h3>حدد النص ثم اختر لونه</h3>
+        <button class="btn-subtle" type="button" id="closeTextPicker">إغلاق</button>
+      </div>
+      <p class="text-picker-help">يظهر هنا نص السلايد الحالي. ظلّل الجزء المطلوب داخل المربع ثم اختر تصنيفه. إذا لم يظهر نص (مثل ملفات PDF المصوّرة)، الصق النص أو اكتبه هنا أولًا. تُحفظ الإضافات تلقائيًا.</p>
+      <textarea id="pageTextEditor" dir="auto" spellcheck="false" placeholder="النص المستخرج يظهر هنا؛ أو الصق/اكتب النص الذي تريد إضافته..."></textarea>
+      <div class="text-picker-colors">
+        <button type="button" class="pick-main" data-type="main">أحمر · عنوان رئيسي</button>
+        <button type="button" class="pick-sub" data-type="sub">أخضر · فرعي</button>
+        <button type="button" class="pick-explain" data-type="explain">أصفر · شرح / نقاط</button>
+        <button type="button" class="pick-example" data-type="example">رمادي · أمثلة</button>
+      </div>
+    </section>
   </section>
 
   <!-- الشاشة اليسرى: الخريطة الذهنية -->
@@ -581,14 +648,21 @@
     const nextSlideBtn = document.getElementById('nextSlideBtn');
 
     const mapCanvas = document.getElementById('mapCanvas');
-    const emptyRootBox = document.getElementById('emptyRootBox');
+    let emptyRootBox = document.getElementById('emptyRootBox');
     const clearMapBtn = document.getElementById('clearMapBtn');
     const floatingPalette = document.getElementById('floatingPalette');
+    const textPicker = document.getElementById('textPicker');
+    const textPickerToggle = document.getElementById('textPickerToggle');
+    const closeTextPicker = document.getElementById('closeTextPicker');
+    const pageTextEditor = document.getElementById('pageTextEditor');
 
     let pdfDoc = null;
     let totalPages = 0;
     let currentPage = 1;
     let selectedTextCache = '';
+    const pageTextByNumber = new Map();
+    const pageTextDraftByNumber = new Map();
+    const MAP_STORAGE_KEY = 'interactiveMindMap.v2';
 
     // تتبع آخر عقدة نشطة لربط التفرعات تلقائياً
     let currentMainBranch = null;
@@ -597,15 +671,51 @@
     // فتح نافذة اختيار الملف
     uploadTrigger.addEventListener('click', () => pdfInput.click());
     changeFileBtn.addEventListener('click', () => pdfInput.click());
+    textPickerToggle.addEventListener('click', () => {
+      const isOpen = textPicker.classList.toggle('open');
+      textPicker.setAttribute('aria-hidden', String(!isOpen));
+      if (isOpen) loadCurrentPageText();
+    });
+    pageTextEditor.addEventListener('input', () => {
+      pageTextDraftByNumber.set(currentPage, pageTextEditor.value);
+    });
+    closeTextPicker.addEventListener('click', () => {
+      textPicker.classList.remove('open');
+      textPicker.setAttribute('aria-hidden', 'true');
+    });
+    document.querySelectorAll('.text-picker-colors button').forEach((button) => {
+      // يمنع إغلاق التحديد داخل مربع النص عند لمس زر اللون.
+      button.addEventListener('pointerdown', (event) => event.preventDefault());
+      button.addEventListener('click', () => {
+        const start = pageTextEditor.selectionStart;
+        const end = pageTextEditor.selectionEnd;
+        if (start === end) {
+          alert('ظلّل النص المطلوب داخل المربع أولًا، ثم اختر اللون.');
+          return;
+        }
+        addNodeToMindMap(button.dataset.type, pageTextEditor.value.slice(start, end));
+      });
+    });
 
     pdfInput.addEventListener('change', async (e) => {
       const file = e.target.files[0];
       if (!file) return;
 
       const arrayBuffer = await file.arrayBuffer();
-      pdfDoc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      // السماح باختيار الملف نفسه مرة أخرى عند استخدام زر تغيير الملف.
+      pdfInput.value = '';
+      try {
+        pdfDoc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      } catch (error) {
+        console.error('تعذر فتح ملف PDF:', error);
+        alert('تعذر فتح الملف. تأكد أنه ملف PDF صالح وغير محمي بكلمة مرور.');
+        return;
+      }
       totalPages = pdfDoc.numPages;
       currentPage = 1;
+      pageTextByNumber.clear();
+      pageTextDraftByNumber.clear();
+      pageTextEditor.value = '';
 
       pdfViewerArea.innerHTML = '';
       updatePaginationUI();
@@ -650,12 +760,49 @@
       pdfViewerArea.appendChild(wrapper);
 
       const textContent = await page.getTextContent();
+      pageTextByNumber.set(pageNum, makeReadablePageText(textContent.items));
       await pdfjsLib.renderTextLayer({
         textContentSource: textContent,
         container: textLayerDiv,
         viewport: viewport,
         textDivs: []
       }).promise;
+      if (pageNum === currentPage && textPicker.classList.contains('open')) loadCurrentPageText();
+    }
+
+    // إعادة تكوين نص السلايد مع الحفاظ على المسافات بين كتل PDF وفواصل الأسطر.
+    function makeReadablePageText(items) {
+      let result = '';
+      let previous = null;
+      for (const item of items) {
+        const value = item.str || '';
+        if (!value) {
+          if (item.hasEOL && result && !result.endsWith('\n')) result += '\n';
+          continue;
+        }
+        if (previous && result && !result.endsWith('\n')) {
+          const prevT = previous.transform || [0, 0, 0, 0, 0, 0];
+          const currT = item.transform || [0, 0, 0, 0, 0, 0];
+          const fontSize = Math.max(Math.hypot(prevT[0], prevT[1]), Math.hypot(currT[0], currT[1]), 1);
+          const sameLine = Math.abs((currT[5] || 0) - (prevT[5] || 0)) < fontSize * 0.55;
+          if (!sameLine || previous.hasEOL) {
+            result += '\n';
+          } else {
+            const prevLeft = prevT[4] || 0;
+            const prevRight = prevLeft + (previous.width || 0);
+            const currLeft = currT[4] || 0;
+            const currRight = currLeft + (item.width || 0);
+            const gap = prevRight < currLeft ? currLeft - prevRight : currRight < prevLeft ? prevLeft - currRight : 0;
+            const endsWithSpace = /\s$/.test(result);
+            const startsWithPunctuation = /^[,.;:!?،؛؟)\]}]/.test(value);
+            if (gap > fontSize * 0.18 && !endsWithSpace && !startsWithPunctuation) result += ' ';
+          }
+        }
+        result += value;
+        if (item.hasEOL) result += '\n';
+        previous = item;
+      }
+      return result;
     }
 
     // تحديث مؤشر الصفحات أثناء التمرير
@@ -669,6 +816,7 @@
         if (rect.top <= viewerTop + 150 && rect.bottom >= viewerTop + 150) {
           currentPage = idx + 1;
           updatePaginationUI();
+          if (textPicker.classList.contains('open')) loadCurrentPageText();
         }
       });
     });
@@ -683,6 +831,13 @@
       pageIndicator.textContent = `سلايد ${currentPage} من ${totalPages}`;
       prevSlideBtn.disabled = currentPage <= 1;
       nextSlideBtn.disabled = currentPage >= totalPages;
+      if (textPicker.classList.contains('open')) loadCurrentPageText();
+    }
+
+    function loadCurrentPageText() {
+      pageTextEditor.value = pageTextDraftByNumber.has(currentPage)
+        ? pageTextDraftByNumber.get(currentPage)
+        : (pageTextByNumber.get(currentPage) || '');
     }
 
     prevSlideBtn.addEventListener('click', () => {
@@ -706,9 +861,9 @@
     let selectionUpdateTimer;
     function showPaletteForSelection() {
       const selection = window.getSelection();
-      const text = selection ? selection.toString().trim() : '';
+      const text = selection ? selection.toString() : '';
 
-      if (!selection || !text || selection.rangeCount === 0) {
+      if (!selection || text.length === 0 || selection.rangeCount === 0) {
         floatingPalette.style.display = 'none';
         selectedTextCache = '';
         return;
@@ -723,7 +878,7 @@
         return;
       }
 
-      selectedTextCache = text.replace(/\s+/g, ' ');
+      selectedTextCache = text; // لا نغيّر المسافات أو الأسطر في النص المحدد
       const rect = range.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) return;
 
@@ -779,14 +934,7 @@
         const topicGroup = document.createElement('div');
         topicGroup.className = 'topic-group';
 
-        const mainNode = createNodeElement('node-main', text, () => {
-          topicGroup.remove();
-          if (currentMainBranch === childrenBranch) {
-            currentMainBranch = null;
-            currentSubBranch = null;
-          }
-          checkEmptyState();
-        });
+        const mainNode = createNodeElement('node-main', text);
 
         const childrenBranch = document.createElement('div');
         childrenBranch.className = 'children-branch';
@@ -807,12 +955,7 @@
         const subtopicGroup = document.createElement('div');
         subtopicGroup.className = 'subtopic-group';
 
-        const subNode = createNodeElement('node-sub', text, () => {
-          subtopicGroup.remove();
-          if (currentSubBranch === detailsBranch) {
-            currentSubBranch = null;
-          }
-        });
+        const subNode = createNodeElement('node-sub', text);
 
         const detailsBranch = document.createElement('div');
         detailsBranch.className = 'details-branch';
@@ -831,18 +974,17 @@
         const className = type === 'explain' ? 'node-explain' : 'node-example';
         const targetContainer = currentSubBranch || currentMainBranch;
 
-        const detailNode = createNodeElement(className, text, () => {
-          detailNode.remove();
-        });
+        const detailNode = createNodeElement(className, text);
 
         targetContainer.appendChild(detailNode);
       }
 
       // تمرير تلقائي لأسفل الخريطة لرؤية العنصر المضاف
       mapCanvas.scrollTo({ top: mapCanvas.scrollHeight, behavior: 'smooth' });
+      saveMindMap();
     }
 
-    function createNodeElement(className, text, onDelete) {
+    function createNodeElement(className, text) {
       const div = document.createElement('div');
       div.className = className;
 
@@ -854,7 +996,7 @@
       delBtn.className = 'node-delete';
       delBtn.title = 'حذف';
       delBtn.innerHTML = '×';
-      delBtn.addEventListener('click', onDelete);
+      delBtn.setAttribute('aria-label', 'حذف العنصر');
 
       div.appendChild(span);
       div.appendChild(delBtn);
@@ -863,10 +1005,58 @@
 
     function checkEmptyState() {
       const hasTopics = mapCanvas.querySelectorAll('.topic-group').length > 0;
-      if (!hasTopics && emptyRootBox) {
-        emptyRootBox.style.display = 'block';
+      if (emptyRootBox) emptyRootBox.style.display = hasTopics ? 'none' : 'block';
+    }
+
+    function saveMindMap() {
+      try {
+        localStorage.setItem(MAP_STORAGE_KEY, mapCanvas.innerHTML);
+      } catch (error) {
+        console.warn('تعذر حفظ الخريطة في هذا المتصفح:', error);
       }
     }
+
+    function restoreMindMap() {
+      try {
+        const saved = localStorage.getItem(MAP_STORAGE_KEY);
+        if (saved) mapCanvas.innerHTML = saved;
+      } catch (error) {
+        console.warn('تعذر استعادة الخريطة المحفوظة:', error);
+      }
+      emptyRootBox = mapCanvas.querySelector('#emptyRootBox');
+      const topics = [...mapCanvas.querySelectorAll(':scope > .topic-group')];
+      const lastTopic = topics[topics.length - 1];
+      currentMainBranch = lastTopic?.querySelector(':scope > .children-branch') || null;
+      const subtopics = currentMainBranch ? [...currentMainBranch.querySelectorAll(':scope > .subtopic-group')] : [];
+      currentSubBranch = subtopics.length ? subtopics[subtopics.length - 1].querySelector(':scope > .details-branch') : null;
+      checkEmptyState();
+    }
+
+    // حذف مفوض حتى تبقى أزرار الحذف فعالة بعد استعادة الخريطة.
+    mapCanvas.addEventListener('click', (event) => {
+      const deleteButton = event.target.closest('.node-delete');
+      if (!deleteButton) return;
+      const node = deleteButton.parentElement;
+      if (node.classList.contains('node-main')) {
+        const group = node.closest('.topic-group');
+        if (currentMainBranch === group.querySelector(':scope > .children-branch')) {
+          currentMainBranch = null;
+          currentSubBranch = null;
+        }
+        group.remove();
+      } else if (node.classList.contains('node-sub')) {
+        const group = node.closest('.subtopic-group');
+        if (currentSubBranch === group.querySelector(':scope > .details-branch')) currentSubBranch = null;
+        group.remove();
+      } else {
+        node.remove();
+      }
+      checkEmptyState();
+      saveMindMap();
+    });
+
+    // استعادة وحفظ الخريطة تلقائيًا بين مرات فتح الصفحة.
+    restoreMindMap();
 
     // تفريغ الخريطة بالكامل
     clearMapBtn.addEventListener('click', () => {
@@ -874,6 +1064,7 @@
       currentMainBranch = null;
       currentSubBranch = null;
       checkEmptyState();
+      saveMindMap();
     });
   </script>
 </body>
