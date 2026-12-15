@@ -546,6 +546,20 @@
         padding: 10px 8px;
       }
 
+      /* على iPhone قد يحدد الضغط المطوّل صفحة PDF كاملة؛ استخدم مربع النص بدل صورة السلايد. */
+      .pdf-page-wrapper,
+      .pdf-page-wrapper * {
+        user-select: none !important;
+        -webkit-user-select: none !important;
+      }
+
+      .text-picker {
+        inset: auto 8px 54px;
+        height: 68%;
+        max-height: 420px;
+        padding: 12px;
+      }
+
       .pdf-pane > .bottom-bar {
         height: auto;
         min-height: 46px;
@@ -568,7 +582,7 @@
           <path stroke-linecap="round" stroke-linejoin="round" d="M12 16.5V9.75m0 0l3 3m-3-3l-3 3M6.75 19.5a4.5 4.5 0 01-1.41-8.775 5.25 5.25 0 0110.233-2.33 3 3 0 013.758 3.848A3.752 3.752 0 0118 19.5H6.75z" />
         </svg>
         <h2>أرفقي ملف المادة (PDF)</h2>
-        <p>اضغطي هنا لاختيار السلايدات، ثم ظلّلي أي جملة لتحويلها فوراً للخريطة</p>
+        <p>على الهاتف: بعد فتح السلايد اضغطي «تحديد نص» أسفل العارض، ثم ظلّلي الكلمات داخل مربع النص واختاري اللون.</p>
       </div>
     </div>
     <input type="file" id="pdfInput" accept="application/pdf" hidden />
@@ -581,7 +595,7 @@
       <div style="display:flex; gap:6px;">
         <button class="btn-subtle" id="prevSlideBtn" disabled>السابق</button>
         <button class="btn-subtle" id="nextSlideBtn" disabled>السلايد التالي</button>
-        <button class="btn-subtle" id="textPickerToggle" type="button">اختيار نص</button>
+        <button class="btn-subtle" id="textPickerToggle" type="button" title="افتح النص القابل للتحديد من السلايد">تحديد نص</button>
       </div>
     </div>
 
@@ -590,7 +604,7 @@
         <h3>حدد النص ثم اختر لونه</h3>
         <button class="btn-subtle" type="button" id="closeTextPicker">إغلاق</button>
       </div>
-      <p class="text-picker-help">يظهر هنا نص السلايد الحالي. ظلّل الجزء المطلوب داخل المربع ثم اختر تصنيفه. إذا لم يظهر نص (مثل ملفات PDF المصوّرة)، الصق النص أو اكتبه هنا أولًا. تُحفظ الإضافات تلقائيًا.</p>
+      <p class="text-picker-help">حدد الكلمات المطلوبة داخل هذا المربع، وليس على صورة السلايد، ثم اختر اللون. يظهر هنا نص السلايد الحالي. إذا لم يظهر نص (مثل ملفات PDF المصوّرة)، الصق النص أو اكتبه هنا أولًا. تُحفظ الإضافات تلقائيًا.</p>
       <textarea id="pageTextEditor" dir="auto" spellcheck="false" placeholder="النص المستخرج يظهر هنا؛ أو الصق/اكتب النص الذي تريد إضافته..."></textarea>
       <div class="text-picker-colors">
         <button type="button" class="pick-main" data-type="main">أحمر · عنوان رئيسي</button>
