@@ -199,6 +199,13 @@
       background: rgba(59, 130, 246, 0.32);
     }
 
+    .textLayer.ocr-ready > span:not(.ocr-word),
+    .textLayer.ocr-ready > br {
+      pointer-events: none !important;
+      user-select: none !important;
+      -webkit-user-select: none !important;
+    }
+
     /* شريط سفلي هادئ للتحكم */
     .bottom-bar {
       height: 46px;
@@ -736,6 +743,14 @@
     let currentPage = 1;
     let selectedTextCache = '';
     let slideSelectionMode = false;
+    let slideSelectionFeedback = false;
+    let tesseractLoadPromise = null;
+    let tesseractWorkerPromise = null;
+    let ocrQueue = Promise.resolve();
+    let ocrScrollTimer = null;
+    let activeOcrPage = 0;
+    let currentPdfGeneration = 0;
+    const ocrPageTasks = new Map();
     const pageTextByNumber = new Map();
     const pageTextDraftByNumber = new Map();
     const MAP_STORAGE_KEY = 'interactiveMindMap.v2';
@@ -749,16 +764,18 @@
     changeFileBtn.addEventListener('click', () => pdfInput.click());
     slideSelectionModeButton.addEventListener('click', () => {
       slideSelectionMode = !slideSelectionMode;
+      slideSelectionFeedback = false;
       slideSelectionModeButton.setAttribute('aria-pressed', String(slideSelectionMode));
       slideSelectionModeButton.textContent = slideSelectionMode
         ? 'إيقاف وضع التحديد'
         : 'ابدئي تحديد النص من السلايد';
       slideSelectionHint.textContent = slideSelectionMode
-        ? 'وضع التحديد مفعّل: المسّي كلمة أو اسحبي على عبارة، ثم اختاري أحد ألوان التصنيف.'
+        ? 'وضع التحديد مفعّل: يجري OCR على السلايد، وبعدها المسّي كلمة أو اسحبي على عبارة واختاري لونها.'
         : 'اضغطي الزر، ثم المسّي الكلمة أو اسحبي على عبارة داخل السلايد، وبعدها اختاري لونها.';
       window.getSelection()?.removeAllRanges();
       floatingPalette.style.display = 'none';
       selectedTextCache = '';
+      if (slideSelectionMode && pdfDoc) scheduleCurrentPageOcr();
     });
     textPickerToggle.addEventListener('click', () => {
       const isOpen = textPicker.classList.toggle('open');
@@ -800,22 +817,27 @@
         alert('تعذر فتح الملف. تأكد أنه ملف PDF صالح وغير محمي بكلمة مرور.');
         return;
       }
+      const loadGeneration = ++currentPdfGeneration;
       totalPages = pdfDoc.numPages;
       currentPage = 1;
       pageTextByNumber.clear();
       pageTextDraftByNumber.clear();
+      ocrPageTasks.clear();
       pageTextEditor.value = '';
 
       pdfViewerArea.innerHTML = '';
       updatePaginationUI();
 
       for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
-        await renderPage(pageNum);
+        await renderPage(pageNum, loadGeneration);
       }
     });
 
-    async function renderPage(pageNum) {
-      const page = await pdfDoc.getPage(pageNum);
+    async function renderPage(pageNum, generation = currentPdfGeneration) {
+      if (generation !== currentPdfGeneration) return;
+      const documentToRender = pdfDoc;
+      const page = await documentToRender.getPage(pageNum);
+      if (generation !== currentPdfGeneration) return;
       const containerWidth = pdfViewerArea.clientWidth - 40;
       const unscaledViewport = page.getViewport({ scale: 1 });
       const scale = Math.min(containerWidth / unscaledViewport.width, 1.6);
@@ -838,6 +860,7 @@
 
       const transform = outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : null;
       await page.render({ canvasContext: ctx, transform, viewport }).promise;
+      if (generation !== currentPdfGeneration) return;
 
       // إنشاء طبقة النصوص الدقيقة للتظليل
       const textLayerDiv = document.createElement('div');
@@ -849,6 +872,7 @@
       pdfViewerArea.appendChild(wrapper);
 
       const textContent = await page.getTextContent();
+      if (generation !== currentPdfGeneration) return;
       pageTextByNumber.set(pageNum, makeReadablePageText(textContent.items));
       await pdfjsLib.renderTextLayer({
         textContentSource: textContent,
@@ -857,6 +881,148 @@
         textDivs: []
       }).promise;
       if (pageNum === currentPage && textPicker.classList.contains('open')) loadCurrentPageText();
+    }
+
+    function loadTesseractLibrary() {
+      if (window.Tesseract) return Promise.resolve(window.Tesseract);
+      if (!tesseractLoadPromise) {
+        tesseractLoadPromise = new Promise((resolve, reject) => {
+          const script = document.createElement('script');
+          script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+          script.async = true;
+          script.onload = () => window.Tesseract
+            ? resolve(window.Tesseract)
+            : reject(new Error('تعذر تحميل مكتبة OCR'));
+          script.onerror = () => reject(new Error('تعذر تحميل مكتبة OCR من CDN'));
+          document.head.appendChild(script);
+        }).catch((error) => {
+          tesseractLoadPromise = null;
+          throw error;
+        });
+      }
+      return tesseractLoadPromise;
+    }
+
+    async function getTesseractWorker() {
+      if (!tesseractWorkerPromise) {
+        tesseractWorkerPromise = loadTesseractLibrary().then((Tesseract) =>
+          Tesseract.createWorker(['ara', 'eng'], 1, {
+            logger: (message) => {
+              if (!slideSelectionMode || selectedTextCache || slideSelectionFeedback) return;
+              const progress = Number.isFinite(message.progress)
+                ? ` ${Math.round(message.progress * 100)}٪`
+                : '';
+              const label = message.status === 'recognizing text'
+                ? `يتعرف OCR على السلايد ${activeOcrPage}`
+                : 'يُجهّز OCR العربية والإنجليزية';
+              slideSelectionHint.textContent = `${label}${progress} — تتم المعالجة على جهازك.`;
+            },
+            errorHandler: (error) => console.error('OCR worker error:', error)
+          })
+        ).catch((error) => {
+          tesseractWorkerPromise = null;
+          throw error;
+        });
+      }
+      return tesseractWorkerPromise;
+    }
+
+    function scheduleCurrentPageOcr() {
+      clearTimeout(ocrScrollTimer);
+      ocrScrollTimer = setTimeout(() => {
+        if (slideSelectionMode && currentPage > 0) {
+          ensureOcrForPage(currentPage).catch((error) => showOcrError(currentPage, error));
+        }
+      }, 220);
+    }
+
+    function showOcrError(pageNum, error) {
+      console.error(`OCR failed on slide ${pageNum}:`, error);
+      if (slideSelectionMode && pageNum === currentPage) {
+        slideSelectionHint.textContent = 'تعذّر تشغيل OCR. تأكدي من الاتصال بالإنترنت ثم أعيدي تفعيل زر التحديد.';
+      }
+    }
+
+    function getOcrWords(blocks) {
+      const words = [];
+      for (const block of blocks || []) {
+        for (const paragraph of block.paragraphs || []) {
+          for (const line of paragraph.lines || []) {
+            for (const word of line.words || []) {
+              const text = (word.text || '').trim();
+              const box = word.bbox;
+              if (!text || !box || (word.confidence != null && word.confidence < 12)) continue;
+              words.push({ text, box, confidence: word.confidence });
+            }
+          }
+        }
+      }
+      return words;
+    }
+
+    async function runOcrForPage(pageNum, generation) {
+      if (generation !== currentPdfGeneration) return 0;
+      const wrapper = document.getElementById(`page-${pageNum}`);
+      const textLayer = wrapper?.querySelector('.textLayer');
+      const canvas = wrapper?.querySelector('canvas');
+      if (!textLayer || !canvas) return 0;
+      if (slideSelectionMode && pageNum === currentPage) {
+        slideSelectionHint.textContent = `جارٍ فحص السلايد ${pageNum} بحثًا عن النص المصوّر...`;
+      }
+
+      activeOcrPage = pageNum;
+      const worker = await getTesseractWorker();
+      const { data } = await worker.recognize(canvas, {}, { blocks: true });
+      if (generation !== currentPdfGeneration || document.getElementById(`page-${pageNum}`) !== wrapper) return 0;
+      const words = getOcrWords(data.blocks);
+      const scaleX = canvas.clientWidth / canvas.width || 1;
+      const scaleY = canvas.clientHeight / canvas.height || 1;
+      const fragment = document.createDocumentFragment();
+      for (const item of words) {
+        const { x0, y0, x1, y1 } = item.box;
+        const width = Math.max(1, (x1 - x0) * scaleX);
+        const height = Math.max(1, (y1 - y0) * scaleY);
+        const wordSpan = document.createElement('span');
+        wordSpan.className = 'ocr-word';
+        wordSpan.textContent = item.text;
+        wordSpan.dir = 'auto';
+        wordSpan.title = `نص متعرف عليه ضوئيًا (${Math.round(item.confidence || 0)}٪)`;
+        wordSpan.style.left = `${Math.max(0, x0 * scaleX)}px`;
+        wordSpan.style.top = `${Math.max(0, y0 * scaleY)}px`;
+        wordSpan.style.width = `${width}px`;
+        wordSpan.style.height = `${height}px`;
+        wordSpan.style.fontSize = `${Math.max(7, height * 0.86)}px`;
+        wordSpan.style.lineHeight = '1';
+        wordSpan.style.transform = 'none';
+        wordSpan.style.display = 'block';
+        fragment.appendChild(wordSpan);
+      }
+
+      if (words.length) textLayer.classList.add('ocr-ready');
+      textLayer.appendChild(fragment);
+      if (data.text) pageTextByNumber.set(pageNum, data.text.trim());
+      if (slideSelectionMode && pageNum === currentPage && !selectedTextCache && !slideSelectionFeedback) {
+        slideSelectionHint.textContent = words.length
+          ? `اكتمل OCR للسلايد ${pageNum}. المسّي أي كلمة لتحديدها ثم اختاري لونها.`
+          : `لم يتعرف OCR على كلمات واضحة في السلايد ${pageNum}.`;
+      }
+      return words.length;
+    }
+
+    function ensureOcrForPage(pageNum) {
+      const wrapper = document.getElementById(`page-${pageNum}`);
+      if (!wrapper) return Promise.resolve(0);
+      if (wrapper.querySelector('.textLayer .ocr-word')) return Promise.resolve(0);
+      if (ocrPageTasks.has(pageNum)) return ocrPageTasks.get(pageNum);
+
+      const generation = currentPdfGeneration;
+      const task = ocrQueue.then(() => runOcrForPage(pageNum, generation));
+      ocrQueue = task.catch(() => {});
+      ocrPageTasks.set(pageNum, task);
+      task.catch(() => {
+        if (ocrPageTasks.get(pageNum) === task) ocrPageTasks.delete(pageNum);
+      });
+      return task;
     }
 
     // إعادة تكوين نص السلايد مع الحفاظ على المسافات بين كتل PDF وفواصل الأسطر.
@@ -897,6 +1063,7 @@
     // تحديث مؤشر الصفحات أثناء التمرير
     pdfViewerArea.addEventListener('scroll', () => {
       if (!totalPages) return;
+      const previousPage = currentPage;
       const wrappers = document.querySelectorAll('.pdf-page-wrapper');
       const viewerTop = pdfViewerArea.getBoundingClientRect().top;
 
@@ -908,6 +1075,8 @@
           if (textPicker.classList.contains('open')) loadCurrentPageText();
         }
       });
+      if (currentPage !== previousPage) slideSelectionFeedback = false;
+      if (slideSelectionMode) scheduleCurrentPageOcr();
     });
 
     function updatePaginationUI() {
@@ -968,6 +1137,7 @@
       }
 
       selectedTextCache = textFromPdfRange(range) || text; // نضيف المسافات المرئية بين كتل PDF دون ضغطها
+      slideSelectionFeedback = true;
       const rect = range.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) return;
 
@@ -1137,8 +1307,11 @@
       }
       const touch = event.changedTouches[0];
       const hit = document.elementFromPoint(touch.clientX, touch.clientY);
-      if (!hit || !hit.closest('.textLayer')) {
+      if (!hit || !hit.closest('.textLayer span')) {
         touchSelectionStart = null;
+        const pageWrapper = hit && hit.closest('.pdf-page-wrapper');
+        const pageNum = pageWrapper ? Number(pageWrapper.id.replace('page-', '')) : 0;
+        if (pageNum) ensureOcrForPage(pageNum).catch((error) => showOcrError(pageNum, error));
         return;
       }
       const caret = caretRangeAtPoint(touch.clientX, touch.clientY);
@@ -1217,6 +1390,10 @@
         window.getSelection()?.removeAllRanges();
         floatingPalette.style.display = 'none';
         selectedTextCache = '';
+        if (slideSelectionMode) {
+          slideSelectionFeedback = true;
+          slideSelectionHint.textContent = 'تمت إضافة النص إلى الخريطة. يمكنك تحديد كلمة أو عبارة أخرى.';
+        }
       });
     });
 
