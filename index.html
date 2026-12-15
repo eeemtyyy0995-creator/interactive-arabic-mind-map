@@ -360,15 +360,18 @@
       position: fixed;
       display: none;
       align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
       gap: 6px;
+      width: max-content;
+      max-width: calc(100vw - 16px);
       background: #ffffff;
-      padding: 6px 8px;
-      border-radius: 999px;
+      padding: 7px 8px;
+      border-radius: 16px;
       box-shadow: 0 10px 25px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.08);
       border: 1px solid #e2e8f0;
       z-index: 9999;
       transform: translate(-50%, -100%);
-      margin-top: -10px;
       animation: popIn 0.14s cubic-bezier(0.16, 1, 0.3, 1);
     }
 
@@ -377,9 +380,10 @@
       align-items: center;
       gap: 6px;
       border: 1px solid transparent;
-      padding: 5px 11px;
+      min-height: 40px;
+      padding: 6px 11px;
       border-radius: 999px;
-      font-size: 12.5px;
+      font-size: 13px;
       font-weight: 700;
       cursor: pointer;
       transition: transform 0.1s ease, filter 0.1s ease;
@@ -428,6 +432,18 @@
       border-color: var(--gray-border);
     }
     .pill-gray .dot { background: var(--gray-dot); }
+
+    @media (max-width: 520px) {
+      .floating-palette {
+        width: min(260px, calc(100vw - 16px));
+        border-radius: 16px;
+      }
+      .color-pill {
+        flex: 1 1 calc(50% - 6px);
+        justify-content: center;
+        min-height: 44px;
+      }
+    }
 
     @keyframes fadeIn {
       from { opacity: 0; transform: translateY(4px); }
@@ -491,7 +507,7 @@
     </div>
 
     <div class="bottom-bar">
-      <span style="font-size:12px;">أحمر: رئيسي • أخضر: فرعي • أصفر: شرح • رمادي: مثال</span>
+      <span style="font-size:12px;">أحمر: عنوان رئيسي • أخضر: فرعي • أصفر: شرح ونقاط • رمادي: أمثلة</span>
       <div style="display:flex; gap:6px;">
         <button class="btn-subtle" id="clearMapBtn">تفريغ</button>
         <button class="btn-subtle" onclick="window.print()">حفظ PDF</button>
@@ -501,17 +517,17 @@
 
   <!-- القائمة العائمة فوق النص المظلل -->
   <div class="floating-palette" id="floatingPalette">
-    <button class="color-pill pill-red" data-type="main">
-      <span class="dot"></span> رئيسي
+    <button type="button" class="color-pill pill-red" data-type="main" aria-label="إضافة كعنوان رئيسي" title="عنوان رئيسي">
+      <span class="dot"></span> عنوان رئيسي
     </button>
-    <button class="color-pill pill-green" data-type="sub">
+    <button type="button" class="color-pill pill-green" data-type="sub" aria-label="إضافة كعنوان فرعي" title="فرعي">
       <span class="dot"></span> فرعي
     </button>
-    <button class="color-pill pill-yellow" data-type="explain">
-      <span class="dot"></span> شرح
+    <button type="button" class="color-pill pill-yellow" data-type="explain" aria-label="إضافة كشرح أو نقطة" title="شرح / نقاط">
+      <span class="dot"></span> شرح / نقاط
     </button>
-    <button class="color-pill pill-gray" data-type="example">
-      <span class="dot"></span> مثال
+    <button type="button" class="color-pill pill-gray" data-type="example" aria-label="إضافة كمثال" title="أمثلة">
+      <span class="dot"></span> أمثلة
     </button>
   </div>
 
@@ -650,47 +666,54 @@
     });
 
     // إظهار قائمة الألوان العائمة فور تظليل أي نص داخل الـ PDF
+    // إظهار لوحة التصنيف بعد تحديد النص بالماوس أو باللمس.
+    let selectionUpdateTimer;
+    function showPaletteForSelection() {
+      const selection = window.getSelection();
+      const text = selection ? selection.toString().trim() : '';
+
+      if (!selection || !text || selection.rangeCount === 0) {
+        floatingPalette.style.display = 'none';
+        selectedTextCache = '';
+        return;
+      }
+
+      const range = selection.getRangeAt(0);
+      const anchorNode = selection.anchorNode;
+      const containerEl = anchorNode && anchorNode.nodeType === 3 ? anchorNode.parentElement : anchorNode;
+      if (!containerEl || !pdfViewerArea.contains(containerEl)) {
+        floatingPalette.style.display = 'none';
+        selectedTextCache = '';
+        return;
+      }
+
+      selectedTextCache = text.replace(/\s+/g, ' ');
+      const rect = range.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) return;
+
+      floatingPalette.style.display = 'flex';
+      const paletteRect = floatingPalette.getBoundingClientRect();
+      const margin = 8;
+      const leftPos = Math.max(margin + paletteRect.width / 2,
+        Math.min(window.innerWidth - margin - paletteRect.width / 2, rect.left + rect.width / 2));
+      let topPos = rect.top - 10;
+      if (topPos - paletteRect.height < margin) topPos = rect.bottom + paletteRect.height + 10;
+      topPos = Math.min(window.innerHeight - margin, Math.max(paletteRect.height + margin, topPos));
+
+      floatingPalette.style.left = `${leftPos}px`;
+      floatingPalette.style.top = `${topPos}px`;
+    }
+
+    function schedulePaletteUpdate() {
+      clearTimeout(selectionUpdateTimer);
+      selectionUpdateTimer = setTimeout(showPaletteForSelection, 80);
+    }
+
     document.addEventListener('mouseup', (e) => {
-      // تجاهل الضغط على أزرار القائمة العائمة نفسها
-      if (floatingPalette.contains(e.target)) return;
-
-      setTimeout(() => {
-        const selection = window.getSelection();
-        const text = selection ? selection.toString().trim() : '';
-
-        if (!text || selection.rangeCount === 0) {
-          floatingPalette.style.display = 'none';
-          return;
-        }
-
-        // التأكد أن التظليل تم داخل قسم الـ PDF فقط
-        const anchorNode = selection.anchorNode;
-        const containerEl = anchorNode.nodeType === 3 ? anchorNode.parentElement : anchorNode;
-        if (!pdfViewerArea.contains(containerEl)) {
-          floatingPalette.style.display = 'none';
-          return;
-        }
-
-        selectedTextCache = text.replace(/\s+/g, ' ');
-        const range = selection.getRangeAt(0);
-        const rect = range.getBoundingClientRect();
-
-        if (rect.width === 0 && rect.height === 0) return;
-
-        // ضبط موقع القائمة العائمة فوق التظليل مع مراعاة حدود الشاشة
-        let leftPos = rect.left + rect.width / 2;
-        let topPos = rect.top;
-
-        leftPos = Math.max(150, Math.min(window.innerWidth - 150, leftPos));
-        if (topPos < 55) {
-          topPos = rect.bottom + 52;
-        }
-
-        floatingPalette.style.left = `${leftPos}px`;
-        floatingPalette.style.top = `${topPos}px`;
-        floatingPalette.style.display = 'flex';
-      }, 10);
+      if (!floatingPalette.contains(e.target)) schedulePaletteUpdate();
     });
+    document.addEventListener('touchend', schedulePaletteUpdate, { passive: true });
+    document.addEventListener('selectionchange', schedulePaletteUpdate);
 
     // إخفاء القائمة عند التمرير
     pdfViewerArea.addEventListener('scroll', () => {
@@ -699,15 +722,15 @@
 
     // إضافة النص المحدد إلى الخريطة الذهنية عند اختيار اللون
     document.querySelectorAll('.color-pill').forEach((btn) => {
-      btn.addEventListener('mousedown', (e) => {
-        e.preventDefault(); // الحفاظ على التحديد حتى لحظة النقر
+      // منع فقدان تحديد النص عند لمس/الضغط على زر اللون.
+      btn.addEventListener('pointerdown', (e) => e.preventDefault());
+      btn.addEventListener('click', () => {
         const type = btn.getAttribute('data-type');
-        if (selectedTextCache) {
-          addNodeToMindMap(type, selectedTextCache);
-          window.getSelection().removeAllRanges();
-          floatingPalette.style.display = 'none';
-          selectedTextCache = '';
-        }
+        if (!selectedTextCache) return;
+        addNodeToMindMap(type, selectedTextCache);
+        window.getSelection()?.removeAllRanges();
+        floatingPalette.style.display = 'none';
+        selectedTextCache = '';
       });
     });
 
