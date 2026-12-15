@@ -12,6 +12,9 @@
       --border-subtle: #e2e8f0;
       --text-main: #1e293b;
       --text-muted: #64748b;
+      --brand: #4f46e5;
+      --brand-dark: #3730a3;
+      --surface-shadow: 0 16px 42px rgba(30, 41, 59, 0.09);
 
       --red-bg: #fef2f2;
       --red-border: #fca5a5;
@@ -43,34 +46,124 @@
 
     body {
       height: 100vh;
+      height: 100dvh;
       overflow: hidden;
-      background-color: var(--bg-app);
+      background: linear-gradient(135deg, #eef2ff 0%, #f8fafc 54%, #ecfeff 100%);
       color: var(--text-main);
       display: flex;
       flex-direction: row;
+      gap: 14px;
+      padding: 14px;
       user-select: none; /* منع تحديد عناصر الواجهة بالخطأ */
     }
 
     /* ================= الشاشة اليمنى: عارض PDF ================= */
     .pdf-pane {
-      width: 50%;
-      height: 100vh;
+      width: calc(50% - 7px);
+      height: calc(100dvh - 28px);
       display: flex;
       flex-direction: column;
-      background-color: #f1f5f9;
-      border-left: 1px solid var(--border-subtle);
+      background-color: #f8fafc;
       position: relative;
+      overflow: hidden;
+      border: 1px solid rgba(203, 213, 225, 0.85);
+      border-radius: 22px;
+      box-shadow: var(--surface-shadow);
+    }
+
+    .pdf-header,
+    .map-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex: 0 0 auto;
+      background: #ffffff;
+    }
+
+    .pdf-header {
+      min-height: 58px;
+      padding: 9px 16px;
+      border-bottom: 1px solid #eef2f7;
+    }
+
+    .brand-lockup,
+    .map-heading {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .brand-mark {
+      width: 36px;
+      height: 36px;
+      display: grid;
+      place-items: center;
+      flex: 0 0 auto;
+      border-radius: 12px;
+      color: #ffffff;
+      background: linear-gradient(145deg, #6366f1, #4338ca);
+      box-shadow: 0 6px 14px rgba(79, 70, 229, 0.24);
+      font-size: 18px;
+      font-weight: 700;
+    }
+
+    .brand-copy strong,
+    .map-heading h1 {
+      display: block;
+      color: #172554;
+      font-size: 16px;
+      line-height: 1.2;
+      font-weight: 700;
+    }
+
+    .brand-copy span,
+    .map-heading p {
+      display: block;
+      margin-top: 3px;
+      color: var(--text-muted);
+      font-size: 11px;
+      line-height: 1.25;
+    }
+
+    .map-heading-copy { min-width: 0; }
+
+    .local-ocr-badge,
+    .autosave-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      flex: 0 0 auto;
+      padding: 6px 10px;
+      border: 1px solid #e0e7ff;
+      border-radius: 999px;
+      background: #eef2ff;
+      color: #4338ca;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .local-ocr-badge::before,
+    .autosave-badge::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #6366f1;
     }
 
     .selection-mode-bar {
       flex: 0 0 auto;
-      min-height: 58px;
+      min-height: 62px;
       display: flex;
       align-items: center;
       gap: 10px;
-      padding: 8px 12px;
+      padding: 9px 14px;
       background: #ffffff;
-      border-bottom: 1px solid var(--border-subtle);
+      border-bottom: 1px solid #eef2f7;
       z-index: 12;
     }
 
@@ -78,18 +171,22 @@
       flex: 0 0 auto;
       min-height: 42px;
       padding: 8px 16px;
-      border: 1px solid #2563eb;
-      border-radius: 10px;
-      background: #2563eb;
+      border: 1px solid var(--brand);
+      border-radius: 12px;
+      background: linear-gradient(135deg, #6366f1, #4338ca);
       color: #ffffff;
       font-size: 14px;
       font-weight: 700;
       cursor: pointer;
       touch-action: manipulation;
+      box-shadow: 0 5px 12px rgba(79, 70, 229, 0.18);
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
     }
 
+    .selection-mode-button:hover { transform: translateY(-1px); box-shadow: 0 8px 16px rgba(79, 70, 229, 0.24); }
+
     .selection-mode-button[aria-pressed="true"] {
-      background: #15803d;
+      background: linear-gradient(135deg, #16a34a, #15803d);
       border-color: #15803d;
     }
 
@@ -103,7 +200,7 @@
     .pdf-viewer-area {
       flex: 1;
       overflow-y: auto;
-      padding: 24px 16px;
+      padding: 22px 16px;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -115,17 +212,19 @@
       margin: auto;
       text-align: center;
       background: #ffffff;
-      border: 2px dashed #cbd5e1;
-      border-radius: 16px;
+      border: 2px dashed #c7d2fe;
+      border-radius: 20px;
       padding: 48px 36px;
       max-width: 400px;
       cursor: pointer;
+      box-shadow: 0 12px 26px rgba(79, 70, 229, 0.06);
       transition: all 0.2s ease;
     }
 
     .upload-placeholder:hover {
-      border-color: #94a3b8;
-      background: #f8fafc;
+      border-color: #818cf8;
+      background: #f8faff;
+      transform: translateY(-2px);
     }
 
     .upload-placeholder svg {
@@ -208,24 +307,25 @@
 
     /* شريط سفلي هادئ للتحكم */
     .bottom-bar {
-      height: 46px;
+      min-height: 52px;
+      height: auto;
       background: #ffffff;
-      border-top: 1px solid var(--border-subtle);
+      border-top: 1px solid #eef2f7;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0 16px;
+      padding: 8px 14px;
       font-size: 13px;
       color: var(--text-muted);
       z-index: 10;
     }
 
     .btn-subtle {
-      background: #f8fafc;
+      background: #ffffff;
       border: 1px solid var(--border-subtle);
       color: var(--text-main);
-      padding: 5px 12px;
-      border-radius: 8px;
+      padding: 7px 12px;
+      border-radius: 10px;
       font-size: 13px;
       font-weight: 500;
       cursor: pointer;
@@ -233,8 +333,9 @@
     }
 
     .btn-subtle:hover {
-      background: #f1f5f9;
-      border-color: #cbd5e1;
+      background: #f8fafc;
+      border-color: #a5b4fc;
+      color: var(--brand-dark);
     }
 
     .btn-subtle:disabled {
@@ -244,23 +345,46 @@
 
     /* ================= الشاشة اليسرى: الخريطة الذهنية ================= */
     .map-pane {
-      width: 50%;
-      height: 100vh;
+      width: calc(50% - 7px);
+      height: calc(100dvh - 28px);
       display: flex;
       flex-direction: column;
       background-color: #ffffff;
-      background-image: radial-gradient(#e2e8f0 1px, transparent 1px);
-      background-size: 20px 20px;
+      background-image: radial-gradient(#e6e9f4 1px, transparent 1px);
+      background-size: 22px 22px;
       position: relative;
+      overflow: hidden;
+      border: 1px solid rgba(203, 213, 225, 0.85);
+      border-radius: 22px;
+      box-shadow: var(--surface-shadow);
+    }
+
+    .map-header {
+      min-height: 68px;
+      padding: 10px 18px;
+      border-bottom: 1px solid #eef2f7;
+    }
+
+    .map-heading-icon {
+      width: 38px;
+      height: 38px;
+      display: grid;
+      place-items: center;
+      flex: 0 0 auto;
+      border-radius: 12px;
+      background: #fef3c7;
+      color: #b45309;
+      font-size: 18px;
     }
 
     .map-canvas {
       flex: 1;
+      min-height: 0;
       overflow-y: auto;
-      padding: 28px 28px 60px 28px;
+      padding: 22px 24px 46px;
       display: flex;
       flex-direction: column;
-      gap: 22px;
+      gap: 18px;
     }
 
     /* الحالة الافتراضية المفرغة */
@@ -270,7 +394,7 @@
       color: #dc2626;
       opacity: 0.78;
       padding: 16px 22px;
-      border-radius: 12px;
+      border-radius: 16px;
       font-size: 17px;
       font-weight: 700;
       text-align: center;
@@ -565,6 +689,14 @@
 
     /* تنسيق الطباعة / الحفظ كـ PDF */
     @media print {
+      body {
+        height: auto !important;
+        min-height: 100% !important;
+        overflow: visible !important;
+        padding: 0 !important;
+        gap: 0 !important;
+        background: #ffffff !important;
+      }
       .pdf-pane, .bottom-bar, .floating-palette, .node-delete {
         display: none !important;
       }
@@ -572,6 +704,9 @@
         width: 100% !important;
         height: auto !important;
         background: #ffffff !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
       }
       .map-canvas {
         overflow: visible !important;
@@ -584,6 +719,8 @@
         height: 100vh;
         height: 100dvh;
         flex-direction: column;
+        gap: 0;
+        padding: 0;
       }
 
       .pdf-pane,
@@ -596,18 +733,40 @@
       .pdf-pane {
         height: 58vh;
         height: 58dvh;
-        border-left: 0;
+        border: 0;
         border-bottom: 1px solid var(--border-subtle);
+        border-radius: 0;
+        box-shadow: none;
       }
 
       .selection-mode-bar { gap: 8px; min-height: 62px; padding: 6px 8px; }
       .selection-mode-button { min-height: 40px; padding: 7px 11px; font-size: 13px; }
       .selection-mode-hint { font-size: 12px; }
 
+      .pdf-header { min-height: 48px; padding: 5px 10px; }
+      .brand-mark { width: 32px; height: 32px; border-radius: 10px; font-size: 16px; }
+      .brand-copy strong { font-size: 14px; }
+      .brand-copy span { font-size: 10px; margin-top: 1px; }
+      .local-ocr-badge { padding: 5px 8px; font-size: 10px; }
+
       .map-pane {
         height: 42vh;
         height: 42dvh;
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
       }
+
+      .map-header { min-height: 58px; padding: 7px 12px; }
+      .map-heading-icon { width: 34px; height: 34px; border-radius: 10px; font-size: 16px; }
+      .map-heading h1 { font-size: 14px; }
+      .map-heading p { font-size: 10px; }
+      .autosave-badge { padding: 5px 8px; font-size: 10px; }
+      .map-canvas { padding: 12px 12px 30px; gap: 12px; }
+      .map-pane > .bottom-bar { gap: 8px; padding: 6px 10px; }
+      .map-pane > .bottom-bar > span { flex: 1 1 auto; min-width: 0; font-size: 10px !important; line-height: 1.35; }
+      .map-pane > .bottom-bar > div { flex: 0 0 auto; gap: 4px !important; }
+      .map-pane > .bottom-bar .btn-subtle { padding: 5px 8px; font-size: 11px; white-space: nowrap; }
 
       .pdf-viewer-area {
         padding: 10px 8px;
@@ -620,9 +779,6 @@
         user-select: text !important;
         -webkit-user-select: text !important;
       }
-
-      /* Keep the iPhone flow on direct slide-word selection, not the text-box fallback. */
-      .pdf-pane > .bottom-bar #textPickerToggle { display: none; }
 
       .text-picker {
         inset: auto 8px 54px;
@@ -645,6 +801,7 @@
     @media (max-width: 360px) {
       .selection-mode-hint { display: none; }
       .selection-mode-button { width: 100%; }
+      .local-ocr-badge { display: none; }
     }
   </style>
 </head>
@@ -652,6 +809,16 @@
 
   <!-- الشاشة اليمنى: عارض السلايدات PDF -->
   <section class="pdf-pane">
+    <header class="pdf-header">
+      <div class="brand-lockup">
+        <div class="brand-mark" aria-hidden="true">م</div>
+        <div class="brand-copy">
+          <strong>رفيق المذاكرة</strong>
+          <span>حوّلي السلايدات إلى خريطة</span>
+        </div>
+      </div>
+      <span class="local-ocr-badge">OCR عربي</span>
+    </header>
     <div class="selection-mode-bar">
       <button type="button" id="slideSelectionMode" class="selection-mode-button" aria-pressed="false">
         ابدئي تحديد النص من السلايد
@@ -701,6 +868,16 @@
 
   <!-- الشاشة اليسرى: الخريطة الذهنية -->
   <section class="map-pane">
+    <header class="map-header">
+      <div class="map-heading">
+        <div class="map-heading-icon" aria-hidden="true">✦</div>
+        <div class="map-heading-copy">
+          <p>مذاكرة الفاينل</p>
+          <h1>خريطتي الذهنية</h1>
+        </div>
+      </div>
+      <span class="autosave-badge">حفظ تلقائي</span>
+    </header>
     <div class="map-canvas" id="mapCanvas">
       <div class="empty-root-placeholder" id="emptyRootBox">
         العنوان الرئيسي
