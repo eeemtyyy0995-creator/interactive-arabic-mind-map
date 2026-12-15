@@ -465,6 +465,65 @@
       animation: popIn 0.14s cubic-bezier(0.16, 1, 0.3, 1);
     }
 
+    .pin-selection {
+      min-height: 40px;
+      padding: 6px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 999px;
+      background: #f8fafc;
+      color: #334155;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .pin-selection[aria-pressed="true"] {
+      background: #dbeafe;
+      color: #1d4ed8;
+      border-color: #60a5fa;
+    }
+
+    .selection-handle {
+      position: fixed;
+      z-index: 10001;
+      display: none;
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      transform: translateX(-50%);
+      touch-action: none;
+      cursor: grab;
+    }
+
+    .selection-handle::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 50%;
+      width: 14px;
+      height: 14px;
+      border: 2px solid #ffffff;
+      border-radius: 50%;
+      background: #2563eb;
+      box-shadow: 0 1px 5px rgba(15, 23, 42, 0.4);
+      transform: translateX(-50%);
+    }
+
+    .selection-handle::after {
+      content: "";
+      position: absolute;
+      top: 14px;
+      left: 50%;
+      width: 2px;
+      height: 9px;
+      background: #2563eb;
+      transform: translateX(-50%);
+    }
+
+    .selection-handle:active { cursor: grabbing; }
+
     .color-pill {
       display: flex;
       align-items: center;
@@ -547,7 +606,7 @@
 
     /* تنسيق الطباعة / الحفظ كـ PDF */
     @media print {
-      .pdf-pane, .bottom-bar, .floating-palette, .node-delete {
+      .pdf-pane, .bottom-bar, .floating-palette, .selection-handle, .node-delete {
         display: none !important;
       }
       .map-pane {
@@ -712,7 +771,10 @@
     <button type="button" class="color-pill pill-gray" data-type="example" aria-label="إضافة كمثال" title="أمثلة">
       <span class="dot"></span> أمثلة
     </button>
+    <button type="button" id="pinSelection" class="pin-selection" aria-label="تثبيت مؤشرات التحديد" aria-pressed="false">تثبيت التحديد</button>
   </div>
+  <button type="button" id="selectionStartHandle" class="selection-handle" aria-label="تحريك بداية التحديد"></button>
+  <button type="button" id="selectionEndHandle" class="selection-handle" aria-label="تحريك نهاية التحديد"></button>
 
   <script>
     // إعداد مكتبة PDF.js
@@ -728,6 +790,11 @@
     const pageIndicator = document.getElementById('pageIndicator');
     const prevSlideBtn = document.getElementById('prevSlideBtn');
     const nextSlideBtn = document.getElementById('nextSlideBtn');
+    const pinSelectionButton = document.getElementById('pinSelection');
+    const selectionHandles = {
+      start: document.getElementById('selectionStartHandle'),
+      end: document.getElementById('selectionEndHandle')
+    };
 
     const mapCanvas = document.getElementById('mapCanvas');
     let emptyRootBox = document.getElementById('emptyRootBox');
@@ -742,6 +809,9 @@
     let totalPages = 0;
     let currentPage = 1;
     let selectedTextCache = '';
+    let selectionPinned = false;
+    let pinnedSelectionRange = null;
+    let activeHandleDrag = null;
     let slideSelectionMode = false;
     let slideSelectionFeedback = false;
     let tesseractLoadPromise = null;
@@ -765,15 +835,20 @@
     slideSelectionModeButton.addEventListener('click', () => {
       slideSelectionMode = !slideSelectionMode;
       slideSelectionFeedback = false;
+      selectionPinned = false;
+      pinnedSelectionRange = null;
+      pinSelectionButton.setAttribute('aria-pressed', 'false');
+      pinSelectionButton.textContent = 'تثبيت التحديد';
+      hideSelectionHandles();
+      floatingPalette.style.display = 'none';
       slideSelectionModeButton.setAttribute('aria-pressed', String(slideSelectionMode));
       slideSelectionModeButton.textContent = slideSelectionMode
         ? 'إيقاف وضع التحديد'
         : 'ابدئي تحديد النص من السلايد';
       slideSelectionHint.textContent = slideSelectionMode
-        ? 'وضع التحديد مفعّل: يجري OCR على السلايد، وبعدها المسّي كلمة أو اسحبي على عبارة واختاري لونها.'
+        ? 'وضع التحديد مفعّل: اختاري كلمة أو اسحبي على عبارة، ثم حرّكي المؤشرين الأزرقين لضبط الطرفين أو ثبّتي التحديد.'
         : 'اضغطي الزر، ثم المسّي الكلمة أو اسحبي على عبارة داخل السلايد، وبعدها اختاري لونها.';
       window.getSelection()?.removeAllRanges();
-      floatingPalette.style.display = 'none';
       selectedTextCache = '';
       if (slideSelectionMode && pdfDoc) scheduleCurrentPageOcr();
     });
@@ -820,6 +895,14 @@
       const loadGeneration = ++currentPdfGeneration;
       totalPages = pdfDoc.numPages;
       currentPage = 1;
+      selectionPinned = false;
+      pinnedSelectionRange = null;
+      selectedTextCache = '';
+      pinSelectionButton.setAttribute('aria-pressed', 'false');
+      pinSelectionButton.textContent = 'تثبيت التحديد';
+      hideSelectionHandles();
+      floatingPalette.style.display = 'none';
+      window.getSelection()?.removeAllRanges();
       pageTextByNumber.clear();
       pageTextDraftByNumber.clear();
       ocrPageTasks.clear();
@@ -1117,31 +1200,79 @@
     // إظهار قائمة الألوان العائمة فور تظليل أي نص داخل الـ PDF
     // إظهار لوحة التصنيف بعد تحديد النص بالماوس أو باللمس.
     let selectionUpdateTimer;
-    function showPaletteForSelection() {
-      const selection = window.getSelection();
-      const text = selection ? selection.toString() : '';
+    function hideSelectionHandles() {
+      Object.values(selectionHandles).forEach((handle) => { handle.style.display = 'none'; });
+    }
 
-      if (!selection || text.length === 0 || selection.rangeCount === 0) {
-        floatingPalette.style.display = 'none';
-        selectedTextCache = '';
+    function selectionEndpointPoint(range, isStart) {
+      const node = isStart ? range.startContainer : range.endContainer;
+      const offset = isStart ? range.startOffset : range.endOffset;
+      const element = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+      const sampleText = node.nodeType === Node.TEXT_NODE ? node.nodeValue : element?.textContent || '';
+      let rect = null;
+      if (node.nodeType === Node.TEXT_NODE && node.nodeValue.length) {
+        const charRange = document.createRange();
+        if (isStart && offset < node.nodeValue.length) {
+          charRange.setStart(node, offset);
+          charRange.setEnd(node, offset + 1);
+        } else if (!isStart && offset > 0) {
+          charRange.setStart(node, offset - 1);
+          charRange.setEnd(node, offset);
+        }
+        const rects = Array.from(charRange.getClientRects()).filter((item) => item.width || item.height);
+        rect = isStart ? rects[0] : rects[rects.length - 1];
+      }
+      if (!rect) rect = element?.closest('.textLayer span')?.getBoundingClientRect() || range.getBoundingClientRect();
+      if (!rect || (!rect.width && !rect.height)) return null;
+      const rtl = (element && getComputedStyle(element).direction === 'rtl') || /[\u0590-\u08ff]/.test(sampleText);
+      const x = isStart ? (rtl ? rect.right : rect.left) : (rtl ? rect.left : rect.right);
+      return { x, y: rect.bottom };
+    }
+
+    function updateSelectionHandles(range) {
+      if (!range || range.collapsed || !isPdfTextRange(range)) {
+        hideSelectionHandles();
         return;
       }
+      for (const [kind, isStart] of [['start', true], ['end', false]]) {
+        const point = selectionEndpointPoint(range, isStart);
+        const handle = selectionHandles[kind];
+        if (!point) {
+          handle.style.display = 'none';
+          continue;
+        }
+        handle.style.left = `${Math.max(12, Math.min(window.innerWidth - 12, point.x))}px`;
+        handle.style.top = `${Math.max(4, Math.min(window.innerHeight - 32, point.y - 3))}px`;
+        handle.style.display = 'block';
+      }
+    }
 
-      const range = selection.getRangeAt(0);
-      const anchorNode = selection.anchorNode;
-      const containerEl = anchorNode && anchorNode.nodeType === 3 ? anchorNode.parentElement : anchorNode;
-      if (!containerEl || !pdfViewerArea.contains(containerEl)) {
+    function showPaletteForSelection() {
+      const selection = window.getSelection();
+      let range = selection && selection.rangeCount ? selection.getRangeAt(0) : null;
+      let text = selection ? selection.toString() : '';
+      if ((!range || range.collapsed || !text || !isPdfTextRange(range)) && selectionPinned && pinnedSelectionRange) {
+        range = pinnedSelectionRange.cloneRange();
+        text = range.toString();
+      }
+      if (!range || range.collapsed || !text || !isPdfTextRange(range)) {
         floatingPalette.style.display = 'none';
-        selectedTextCache = '';
+        hideSelectionHandles();
+        if (!selectionPinned) selectedTextCache = '';
         return;
       }
 
       selectedTextCache = textFromPdfRange(range) || text; // نضيف المسافات المرئية بين كتل PDF دون ضغطها
       slideSelectionFeedback = true;
+      if (selectionPinned) pinnedSelectionRange = range.cloneRange();
       const rect = range.getBoundingClientRect();
-      if (rect.width === 0 && rect.height === 0) return;
+      if (rect.width === 0 && rect.height === 0) {
+        hideSelectionHandles();
+        return;
+      }
 
       floatingPalette.style.display = 'flex';
+      updateSelectionHandles(range);
       const paletteRect = floatingPalette.getBoundingClientRect();
       const margin = 8;
       const leftPos = Math.max(margin + paletteRect.width / 2,
@@ -1156,6 +1287,23 @@
         slideSelectionHint.textContent = 'تم تحديد النص؛ اختاري لونه من الأزرار، أو حددي كلمة أخرى.';
       }
     }
+
+    pinSelectionButton.addEventListener('pointerdown', (event) => event.preventDefault());
+    pinSelectionButton.addEventListener('click', () => {
+      if (!selectionPinned) {
+        const selection = window.getSelection();
+        const range = selection && selection.rangeCount ? selection.getRangeAt(0) : null;
+        if (range && !range.collapsed && isPdfTextRange(range)) pinnedSelectionRange = range.cloneRange();
+        else if (!pinnedSelectionRange) return;
+        selectionPinned = true;
+      } else {
+        selectionPinned = false;
+        pinnedSelectionRange = null;
+      }
+      pinSelectionButton.setAttribute('aria-pressed', String(selectionPinned));
+      pinSelectionButton.textContent = selectionPinned ? 'مثبّت ✓' : 'تثبيت التحديد';
+      showPaletteForSelection();
+    });
 
     function textFromPdfRange(range) {
       if (range.startContainer.nodeType !== 3 || range.endContainer.nodeType !== 3) return range.toString();
@@ -1295,6 +1443,95 @@
       return bestDistance <= 28 ? bestRange : null;
     }
 
+    function getSelectionRangeForHandleDrag() {
+      if (selectionPinned && pinnedSelectionRange) return pinnedSelectionRange.cloneRange();
+      const selection = window.getSelection();
+      return selection && selection.rangeCount && !selection.getRangeAt(0).collapsed
+        ? selection.getRangeAt(0).cloneRange()
+        : null;
+    }
+
+    function rangeAtPointWithoutControls(x, y) {
+      const oldVisibility = Object.values(selectionHandles).map((handle) => handle.style.visibility);
+      const oldPaletteDisplay = floatingPalette.style.display;
+      Object.values(selectionHandles).forEach((handle) => { handle.style.visibility = 'hidden'; });
+      floatingPalette.style.display = 'none';
+      const word = wordRangeAtPoint(x, y);
+      const caret = word ? null : caretRangeAtPoint(x, y);
+      Object.values(selectionHandles).forEach((handle, index) => { handle.style.visibility = oldVisibility[index]; });
+      floatingPalette.style.display = oldPaletteDisplay;
+      return word || (isPdfTextRange(caret) ? caret : null);
+    }
+
+    function applyDraggedSelectionHandle(kind, x, y) {
+      const base = getSelectionRangeForHandleDrag();
+      const target = rangeAtPointWithoutControls(x, y);
+      if (!base || !target || !isPdfTextRange(target)) return;
+
+      let startNode = base.startContainer;
+      let startOffset = base.startOffset;
+      let endNode = base.endContainer;
+      let endOffset = base.endOffset;
+      if (kind === 'start') {
+        startNode = target.startContainer;
+        startOffset = target.startOffset;
+      } else {
+        endNode = target.endContainer;
+        endOffset = target.endOffset;
+      }
+
+      const startPoint = document.createRange();
+      startPoint.setStart(startNode, startOffset);
+      startPoint.collapse(true);
+      const endPoint = document.createRange();
+      endPoint.setStart(endNode, endOffset);
+      endPoint.collapse(true);
+      const nextRange = document.createRange();
+      if (startPoint.compareBoundaryPoints(Range.START_TO_START, endPoint) <= 0) {
+        nextRange.setStart(startNode, startOffset);
+        nextRange.setEnd(endNode, endOffset);
+      } else {
+        nextRange.setStart(endNode, endOffset);
+        nextRange.setEnd(startNode, startOffset);
+      }
+      if (nextRange.collapsed) return;
+
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(nextRange);
+      if (selectionPinned) pinnedSelectionRange = nextRange.cloneRange();
+      showPaletteForSelection();
+    }
+
+    function finishSelectionHandleDrag() {
+      if (!activeHandleDrag) return;
+      activeHandleDrag = null;
+      floatingPalette.style.visibility = '';
+      showPaletteForSelection();
+    }
+
+    for (const [kind, handle] of Object.entries(selectionHandles)) {
+      handle.addEventListener('pointerdown', (event) => {
+        if (!getSelectionRangeForHandleDrag()) return;
+        event.preventDefault();
+        event.stopPropagation();
+        activeHandleDrag = kind;
+        floatingPalette.style.visibility = 'hidden';
+        handle.setPointerCapture?.(event.pointerId);
+      });
+      handle.addEventListener('pointermove', (event) => {
+        if (!activeHandleDrag) return;
+        event.preventDefault();
+        applyDraggedSelectionHandle(activeHandleDrag, event.clientX, event.clientY);
+      });
+      handle.addEventListener('pointerup', (event) => {
+        event.preventDefault();
+        finishSelectionHandleDrag();
+      });
+      handle.addEventListener('pointercancel', finishSelectionHandleDrag);
+      handle.addEventListener('lostpointercapture', finishSelectionHandleDrag);
+    }
+
     let touchSelectionStart = null;
     pdfViewerArea.addEventListener('touchstart', (event) => {
       if (!slideSelectionMode) {
@@ -1376,7 +1613,11 @@
 
     // إخفاء القائمة عند التمرير
     pdfViewerArea.addEventListener('scroll', () => {
-      floatingPalette.style.display = 'none';
+      if (selectionPinned && pinnedSelectionRange) showPaletteForSelection();
+      else {
+        floatingPalette.style.display = 'none';
+        hideSelectionHandles();
+      }
     });
 
     // إضافة النص المحدد إلى الخريطة الذهنية عند اختيار اللون
@@ -1390,6 +1631,11 @@
         window.getSelection()?.removeAllRanges();
         floatingPalette.style.display = 'none';
         selectedTextCache = '';
+        selectionPinned = false;
+        pinnedSelectionRange = null;
+        pinSelectionButton.setAttribute('aria-pressed', 'false');
+        pinSelectionButton.textContent = 'تثبيت التحديد';
+        hideSelectionHandles();
         if (slideSelectionMode) {
           slideSelectionFeedback = true;
           slideSelectionHint.textContent = 'تمت إضافة النص إلى الخريطة. يمكنك تحديد كلمة أو عبارة أخرى.';
