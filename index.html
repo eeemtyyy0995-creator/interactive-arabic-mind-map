@@ -127,6 +127,8 @@
     .textLayer {
       position: absolute;
       inset: 0;
+      width: 100%;
+      height: 100%;
       overflow: hidden;
       line-height: 1;
       text-size-adjust: none;
@@ -136,6 +138,7 @@
       user-select: text;
       -webkit-user-select: text;
       cursor: text;
+      pointer-events: auto;
     }
 
     .textLayer span,
@@ -147,6 +150,7 @@
       transform-origin: 0% 0%;
       user-select: text;
       -webkit-user-select: text;
+      -webkit-touch-callout: default;
     }
 
     .textLayer ::selection {
@@ -467,6 +471,38 @@
       }
       .map-canvas {
         overflow: visible !important;
+      }
+    }
+
+    /* على الهاتف نعرض السلايد بعرض الشاشة كاملًا حتى يسهل تحديد النص الصغير. */
+    @media (max-width: 760px) {
+      body {
+        height: 100vh;
+        height: 100dvh;
+        flex-direction: column;
+      }
+
+      .pdf-pane,
+      .map-pane {
+        width: 100%;
+        min-width: 0;
+        flex: none;
+      }
+
+      .pdf-pane {
+        height: 58vh;
+        height: 58dvh;
+        border-left: 0;
+        border-bottom: 1px solid var(--border-subtle);
+      }
+
+      .map-pane {
+        height: 42vh;
+        height: 42dvh;
+      }
+
+      .pdf-viewer-area {
+        padding: 10px 8px;
       }
     }
   </style>
